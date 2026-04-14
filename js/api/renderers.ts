@@ -1,5 +1,4 @@
 import { initProjectAccordion } from '../ui/project-accordion';
-import { initProjectNavigation } from '../ui/project-navigation';
 import { escUrl } from '../utils';
 import type {
   BioData,
@@ -205,7 +204,7 @@ function renderProjects(items: ContentRow<ProjectData>[]): (() => void)[] {
 
       const highlightsHtml = data.highlights.map((h) => `<li>${esc(h)}</li>`).join('\n            ');
 
-      return `<section id="project-${idx}" class="section-framed section-right section-project" data-project-section="${idx}">
+      return `<section id="project-${idx}" class="section-framed section-left section-project" data-project-section="${idx}">
     <div class="section-card">
     <aside class="project-meta">
       <div class="project-meta-content">
@@ -239,53 +238,18 @@ function renderProjects(items: ContentRow<ProjectData>[]): (() => void)[] {
     })
     .join('\n\n  ');
 
-  // ── Insert project sections before #contact ──
+  // ── Insert project sections at the end of the column wrap (before closing) ──
+  const columnWrap = document.querySelector('.column-wrap');
   const contactSection = document.getElementById('contact');
-  if (contactSection) {
+  if (columnWrap) {
+    columnWrap.insertAdjacentHTML('beforeend', sectionsHtml);
+  } else if (contactSection) {
+    // Fallback if the column wrapper is missing
     contactSection.insertAdjacentHTML('beforebegin', sectionsHtml);
   }
 
-  // ── Generate index nav items ──
-  const indexNav = document.querySelector('.projects-index-nav');
-  if (indexNav) {
-    indexNav.innerHTML = items
-      .map(({ data }, i) => {
-        const idx = i + 1;
-        return `<a href="#project-${idx}" class="project-index-item" data-project-link="${idx}">
-            <span class="project-index-num">${esc(data.num)}</span>
-            <span class="project-index-title">${esc(data.title)}</span>
-          </a>`;
-      })
-      .join('\n          ');
-  }
-
-  // ── Generate side nav items ──
-  const sideNav = document.querySelector('[data-project-nav]');
-  if (sideNav) {
-    sideNav.innerHTML = items
-      .map(({ data }, i) => {
-        const idx = i + 1;
-        return `<a href="#project-${idx}" class="project-side-nav-item" data-nav-target="${idx}">
-      <span class="project-side-nav-num">${esc(data.num)}</span>
-      <span class="project-side-nav-line"></span>
-    </a>`;
-      })
-      .join('\n    ');
-  }
-
-  // ── Generate dot nav items ──
-  const dotsNav = document.querySelector('[data-project-dots]');
-  if (dotsNav) {
-    dotsNav.innerHTML = items
-      .map((_, i) => {
-        const idx = i + 1;
-        return `<button class="project-dot" data-dot-target="${idx}" aria-label="Go to project ${idx}"></button>`;
-      })
-      .join('\n    ');
-  }
-
-  // ── Init UI that depends on dynamic project DOM ──
-  return [initProjectNavigation(), initProjectAccordion()];
+  // ── Init UI that depends on dynamic project DOM (mobile accordion only) ──
+  return [initProjectAccordion()];
 }
 
 // ── Contact ──

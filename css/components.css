@@ -704,50 +704,68 @@
   }
 
   /* ========================================
-     EXPERIENCE DETAIL PANEL - Desktop
+     DETAIL PANEL - Fills the entire right
+     empty-frame-space on desktop. Left edge
+     meets the column plate's right border
+     (panel has border-left: none); top/right/
+     bottom meet the outer frame edges.
+     Serves both experience and project triggers.
      ======================================== */
-  .experience-detail-panel {
+  .detail-panel {
     display: none;
   }
 
   @media (min-width: 1024px) {
-    .experience-detail-panel {
+    .detail-panel {
       display: flex;
       flex-direction: column;
-      position: absolute;
+      position: fixed;
       top: var(--frame-size);
-      left: var(--frame-size);
+      right: var(--frame-size);
       bottom: var(--frame-size);
-      width: calc(61.8% - var(--frame-size));
-      /* Card styling - matches section-card */
+      /* Left edge sits exactly at the column plate's right edge.
+         Plate is at margin-left: frame-size + width: calc((100% - 2*frame-size) * 0.382). */
+      left: calc(var(--frame-size) + (100% - 2 * var(--frame-size)) * 0.382);
       background: hsla(30, 10%, 98%, 0.88);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
-      border: 1px solid hsla(30, 10%, 80%, 0.6);
-      border-right: none;
-      box-shadow:
-        inset 0 1px 0 hsla(0, 0%, 100%, 0.5),
-        0 4px 24px hsla(30, 10%, 20%, 0.06);
-      padding: var(--space-8);
-      /* Hidden by default */
+      /* Shares the plate's right border as the single hinge line */
+      border: none;
+      /* Flat surface — no shadow, no top highlight (matches plate) */
+      box-shadow: none;
+      padding: var(--space-10) var(--space-8);
       opacity: 0;
       visibility: hidden;
-      transition: opacity 500ms ease-out, visibility 500ms ease-out;
-      z-index: 2;
+      transform: translateX(16px);
+      transition:
+        opacity 420ms var(--ease-out),
+        visibility 420ms var(--ease-out),
+        transform 420ms var(--ease-out);
+      z-index: 20;
     }
 
-    .experience-detail-panel.is-visible {
+    .detail-panel.is-visible,
+    .detail-panel.is-pinned {
       opacity: 1;
       visibility: visible;
-    }
-
-    .experience-detail-panel.is-pinned {
-      opacity: 1;
-      visibility: visible;
+      transform: translateX(0);
     }
   }
 
-  /* Panel Close Button - only visible when pinned */
+  /* Conditional panel blocks: only the active kind renders */
+  .panel-block {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .detail-panel[data-detail-kind='experience'] .panel-block-experience,
+  .detail-panel[data-detail-kind='project'] .panel-block-project {
+    display: flex;
+  }
+
+  /* Panel Close Button - always visible when panel is open */
   .panel-close-btn {
     position: absolute;
     top: var(--space-4);
@@ -765,9 +783,11 @@
     transition: all var(--transition-base);
     opacity: 0;
     pointer-events: none;
+    z-index: 2;
   }
 
-  .experience-detail-panel.is-pinned .panel-close-btn {
+  .detail-panel.is-visible .panel-close-btn,
+  .detail-panel.is-pinned .panel-close-btn {
     opacity: 1;
     pointer-events: auto;
   }
@@ -907,6 +927,157 @@
 
   .panel-link:hover svg {
     transform: translate(2px, -2px);
+  }
+
+  /* ========================================
+     DETAIL PANEL - Project block styling
+     ======================================== */
+  .panel-project-num {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--accent-primary);
+    display: block;
+    margin: 0 0 var(--space-2);
+  }
+
+  .panel-project-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-start: var(--space-3);
+  }
+
+  .panel-project-tags .project-tag {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--accent-primary);
+    background: var(--accent-subtle);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--border-radius-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .panel-project-descriptions p {
+    font-family: var(--font-serif);
+    font-size: var(--text-base);
+    color: var(--text-primary);
+    line-height: var(--leading-relaxed);
+    margin: 0 0 var(--space-4);
+  }
+
+  .panel-project-descriptions p:last-child {
+    margin-bottom: 0;
+  }
+
+  .panel-project-highlights {
+    font-family: var(--font-serif);
+    font-size: var(--text-base);
+    color: var(--text-primary);
+    line-height: var(--leading-relaxed);
+    margin: 0;
+    padding-left: var(--space-5);
+    list-style: disc;
+  }
+
+  .panel-project-highlights li {
+    margin-bottom: var(--space-2);
+  }
+
+  .panel-project-highlights li:last-child {
+    margin-bottom: 0;
+  }
+
+  .panel-project-tech {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .panel-project-tech li {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    background: hsla(30, 10%, 92%, 0.5);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--border-radius-sm);
+  }
+
+  .panel-project-extra {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .panel-project-extra:empty {
+    display: none;
+  }
+
+  .panel-project-extra-section .project-meta-label {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--accent-primary);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin: 0 0 var(--space-1);
+  }
+
+  .panel-project-extra-section .project-meta-value {
+    font-family: var(--font-serif);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    margin: 0;
+  }
+
+  .panel-project-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .panel-project-links .project-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-family: var(--font-serif);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    text-decoration: none;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--border-radius-sm);
+    transition: all var(--transition-base);
+  }
+
+  .panel-project-links .project-link:hover {
+    color: var(--text-primary);
+    border-color: var(--border-emphasis);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .panel-project-note {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-style: italic;
+    color: var(--text-tertiary);
+    margin: var(--space-3) 0 0;
+  }
+
+  .panel-project-note:empty {
+    display: none;
+  }
+
+  /* Panel body scrollable */
+  .panel-block-project .panel-body {
+    overflow-y: auto;
+    padding-right: var(--space-2);
   }
 
   /* ========================================
@@ -1406,117 +1577,113 @@
     color: var(--text-muted);
   }
 
+  .contact-footer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin-block-start: var(--space-5);
+    padding-block-start: var(--space-4);
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  @media (max-width: 639px) {
+    .contact-footer-row {
+      flex-direction: column-reverse;
+      gap: var(--space-2);
+      text-align: center;
+    }
+  }
+
   .contact-footer {
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     color: var(--text-secondary);
-    text-align: center;
     margin: 0;
-    margin-block-start: var(--space-5);
-    padding-block-start: var(--space-4);
-    border-top: 1px solid var(--border-subtle);
     letter-spacing: 0.02em;
   }
 
+  .back-to-top {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    text-decoration: none;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    transition: color var(--transition-base);
+  }
+
+  .back-to-top:hover {
+    color: var(--accent-primary);
+  }
+
   /* ========================================
-     PROJECTS INDEX SECTION
+     PROJECTS HEADING CARD (in column)
      ======================================== */
-  .projects-index-layout {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    height: 100%;
-  }
-
-  .projects-index-intro {
-    flex: 0 0 auto;
-  }
-
-  .projects-index-description {
+  .projects-lede {
     font-family: var(--font-serif);
     font-size: var(--text-base);
     color: var(--text-secondary);
     line-height: var(--leading-relaxed);
-    margin: 0;
-    margin-block-end: var(--space-4);
+    margin: var(--space-3) 0 0;
   }
 
-  .projects-index-hint {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    color: var(--text-tertiary);
-    margin: 0;
-  }
-
-  /* Projects Index Navigation */
-  .projects-index-nav {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    overflow-y: auto;
-  }
-
-  .project-index-item {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-3);
-    padding: var(--space-3) 0;
-    text-decoration: none;
-    border: 1px solid transparent;
-    border-radius: var(--border-radius-sm);
-    transition: all var(--transition-base);
-    position: relative;
-  }
-
-  @media (min-width: 640px) {
-    .project-index-item {
-      padding: var(--space-3) var(--space-4);
+  /* Separator between column sections inside the wrapper */
+  @media (min-width: 1024px) {
+    .column-wrap .section-framed + .section-framed .section-card {
+      border-top: 1px dashed var(--border-subtle);
     }
   }
 
-  .project-index-item::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%) scaleY(0);
-    width: 2px;
-    height: calc(100% - var(--space-4));
-    background: var(--accent-primary);
-    border-radius: 1px;
-    transform-origin: bottom;
-    transition: transform 250ms cubic-bezier(0.4, 0, 0.2, 1);
-  }
+  /* ========================================
+     COLUMN PROJECTS - Summary-only cards
+     Desktop: each project shows num/title/tags/teaser
+     as a clickable summary. Rich content moves to
+     the right-side detail panel.
+     ======================================== */
+  @media (min-width: 1024px) {
+    /* Hide the full project article rich content in the column */
+    .column-wrap .section-project .section-card {
+      flex-direction: column;
+      padding: var(--space-8) var(--space-6);
+    }
 
-  .project-index-item:hover::before {
-    transform: translateY(-50%) scaleY(1);
-    transform-origin: top;
-  }
+    .column-wrap .project-meta,
+    .column-wrap .project-meta-mobile,
+    .column-wrap .project-article-content {
+      display: none;
+    }
 
-  .project-index-item:hover {
-    background: hsla(30, 10%, 95%, 0.5);
-    border-color: var(--border-subtle);
-  }
+    .column-wrap .project-article {
+      flex: 1;
+      padding: 0;
+      overflow: visible;
+      mask-image: none;
+      -webkit-mask-image: none;
+      cursor: pointer;
+    }
 
-  .project-index-num {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    color: var(--accent-primary);
-    font-weight: 700;
-    flex-shrink: 0;
-  }
+    .column-wrap .project-article-header {
+      margin-block-end: 0;
+      padding-block-end: 0;
+      border-bottom: none;
+    }
 
-  .project-index-title {
-    font-family: var(--font-display);
-    font-size: var(--text-lg);
-    font-weight: 500;
-    color: var(--text-primary);
-    transition: color var(--transition-base);
-  }
+    /* Show teaser on desktop inside the column (default CSS hides it) */
+    .column-wrap .project-teaser {
+      display: block;
+      font-family: var(--font-serif);
+      font-size: var(--text-base);
+      color: var(--text-secondary);
+      line-height: var(--leading-relaxed);
+      margin: var(--space-3) 0 0;
+    }
 
-  .project-index-item:hover .project-index-title {
-    color: var(--accent-primary);
+    /* Hover affordance on the summary card */
+    .column-wrap .project-article:hover .project-title {
+      color: var(--accent-primary);
+      transition: color var(--transition-base);
+    }
   }
 
   /* ========================================
@@ -1899,99 +2066,4 @@
     to { opacity: 1; transform: translateY(0); }
   }
 
-  /* ========================================
-     PROJECT NAVIGATION - Side Nav (Desktop)
-     ======================================== */
-  .project-side-nav {
-    position: fixed;
-    right: calc(var(--frame-size) + var(--space-4));
-    top: 50%;
-    transform: translateY(-50%);
-    z-index: var(--z-fixed);
-    display: none;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: var(--space-3);
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity var(--transition-base), visibility var(--transition-base);
-  }
-
-  @media (min-width: 1024px) {
-    .project-side-nav {
-      display: flex;
-    }
-  }
-
-  .project-side-nav.is-visible {
-    opacity: 1;
-    visibility: visible;
-  }
-
-  .project-side-nav-item {
-    display: flex;
-    flex-direction: row-reverse;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--space-2);
-    text-decoration: none;
-    padding: var(--space-2);
-    transition: all var(--transition-base);
-  }
-
-  .project-side-nav-num {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-weight: 700;
-    color: var(--text-tertiary);
-    transition: color var(--transition-base);
-  }
-
-  .project-side-nav-item:hover .project-side-nav-num,
-  .project-side-nav-item.is-active .project-side-nav-num {
-    color: var(--accent-primary);
-  }
-
-  .project-side-nav-line {
-    width: 24px;
-    height: 2px;
-    background: var(--text-tertiary);
-    transition: all var(--transition-base);
-    transform-origin: right;
-  }
-
-  .project-side-nav-item:hover .project-side-nav-line,
-  .project-side-nav-item.is-active .project-side-nav-line {
-    width: 40px;
-    background: var(--accent-primary);
-  }
-
-  /* ========================================
-     PROJECT NAVIGATION - Dots Nav (Mobile)
-     ======================================== */
-  .project-dots-nav {
-    display: none; /* Hidden on all screen sizes */
-  }
-
-  .project-dots-nav.is-visible {
-    opacity: 1;
-    visibility: visible;
-  }
-
-  .project-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: var(--border-radius-full);
-    background: var(--text-tertiary);
-    border: none;
-    cursor: pointer;
-    transition: all var(--transition-base);
-    padding: 0;
-  }
-
-  .project-dot:hover,
-  .project-dot.is-active {
-    background: var(--accent-primary);
-    transform: scale(1.2);
-  }
 }

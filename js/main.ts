@@ -10,7 +10,7 @@ import { renderAllContent } from './api/renderers';
 import { LoadingManager } from './loading-manager';
 import { initChatWidget } from './ui/chat-widget';
 import { initCopyEmail } from './ui/copy-email';
-import { initExperiencePanel } from './ui/experience-panel';
+import { initDetailPanel } from './ui/detail-panel';
 import { initNavigation } from './ui/navigation';
 import { initPaintingAttribution } from './ui/painting-attribution';
 import { initRevealAnimations } from './ui/reveal-animations';
@@ -81,7 +81,7 @@ class Portfolio {
     });
     const revealDispose = initRevealAnimations();
     const scrollDispose = initSmoothScroll();
-    const expDispose = initExperiencePanel();
+    const expDispose = initDetailPanel();
     const skillsDispose = initSkillsInteraction();
     const attrDispose = initPaintingAttribution({
       sceneController: this.sceneController,

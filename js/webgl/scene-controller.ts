@@ -39,6 +39,7 @@ export class SceneController {
   private mouseMoveHandler: ((e: MouseEvent) => void) | null = null;
   private mouseEnterHandler: (() => void) | null = null;
   private mouseLeaveHandler: (() => void) | null = null;
+  private scrollHandler: (() => void) | null = null;
 
   // Visibility change handler for background tab optimization
   private visibilityHandler: (() => void) | null = null;
@@ -110,6 +111,13 @@ export class SceneController {
    */
   setupIdleDetection(): void {
     if (this.threeManager.isMobile) return;
+
+    // Scroll counts as activity: keep the painting stable while reading.
+    this.scrollHandler = (): void => {
+      this.lastActivityTime = Date.now();
+      if (this.isIdle) this.exitIdleState();
+    };
+    window.addEventListener('scroll', this.scrollHandler, { passive: true });
 
     // Check idle state every 500ms - works even when tab is hidden
     this.idleCheckInterval = window.setInterval(() => {
@@ -362,6 +370,10 @@ export class SceneController {
     }
     if (this.mouseLeaveHandler) {
       document.removeEventListener('mouseleave', this.mouseLeaveHandler);
+    }
+
+    if (this.scrollHandler) {
+      window.removeEventListener('scroll', this.scrollHandler);
     }
 
     // Remove visibility listener

@@ -34,23 +34,18 @@
     scroll-behavior: smooth;
   }
 
-  @media (min-width: 640px) {
-    html {
-      scroll-snap-type: y mandatory;
-    }
-  }
-
   body {
     /* No body padding - each section handles its own frame */
   }
 
   /* ========================================
-     FRAMED SECTIONS - Full Viewport Height
+     FRAMED SECTIONS
+     Hero and contact take full viewport height;
+     column sections (experience/skills/projects)
+     grow to content inside .column-wrap.
      ======================================== */
   .section-framed {
     position: relative;
-    min-height: 100vh;
-    min-height: 100dvh; /* Dynamic viewport for mobile */
     display: flex;
     align-items: stretch; /* Cards fill full height */
     padding: var(--frame-size-y) var(--frame-size-x);
@@ -59,19 +54,12 @@
   @media (min-width: 640px) {
     .section-framed {
       padding: var(--frame-size);
-      /* Scroll snapping - desktop only */
-      scroll-snap-align: start;
-      scroll-snap-stop: always;
     }
   }
 
   @media (max-width: 639px) {
-    .section-framed {
-      min-height: auto; /* Allow natural content height on mobile */
-    }
-
     /* Add spacing between sections on mobile (exclude projects zone which flows together) */
-    .section-framed:not(.section-contact):not(.section-projects-index):not(.section-project) {
+    .section-framed:not(.section-contact):not(.section-projects-heading):not(.section-project) {
       margin-block-end: var(--space-6);
     }
 
@@ -81,19 +69,34 @@
     }
   }
 
-  /* The frame border - drawn via pseudo-element */
-  .section-framed::before {
-    content: '';
-    position: absolute;
-    inset: var(--frame-size-y) var(--frame-size-x);
-    border: 1px solid hsla(30, 12%, 65%, 0.55);
-    pointer-events: none;
-    z-index: 1;
+  /* Mobile: per-section frames still draw (keeps mobile untouched) */
+  @media (max-width: 1023px) {
+    .section-framed::before {
+      content: '';
+      position: absolute;
+      inset: var(--frame-size-y) var(--frame-size-x);
+      border: 1px solid hsla(30, 12%, 65%, 0.55);
+      pointer-events: none;
+      z-index: 1;
+    }
   }
 
-  @media (min-width: 640px) {
+  @media (min-width: 640px) and (max-width: 1023px) {
     .section-framed::before {
       inset: var(--frame-size);
+    }
+  }
+
+  /* Desktop: one fixed viewport-edge frame for the whole page.
+     Sits above content (pointer-events: none) and below menu/panels. */
+  @media (min-width: 1024px) {
+    body::before {
+      content: '';
+      position: fixed;
+      inset: var(--frame-size);
+      border: 1px solid hsla(30, 12%, 65%, 0.55);
+      pointer-events: none;
+      z-index: 10;
     }
   }
 
@@ -138,9 +141,6 @@
   @media (min-width: 640px) {
     .section-card {
       padding: var(--space-10) var(--space-8);
-      /* Desktop: constrain to viewport minus frame */
-      max-height: calc(100vh - 2 * var(--frame-size));
-      max-height: calc(100dvh - 2 * var(--frame-size));
     }
   }
 
@@ -151,23 +151,7 @@
       padding: var(--space-6) var(--space-5);
     }
 
-    /* Left card: touches left frame, compact width */
-    .section-left .section-card {
-      width: 38.2%;
-      border-left: none;
-      border-top-left-radius: 0;
-      border-bottom-left-radius: 0;
-    }
-
-    /* Right card: touches right frame, compact width */
-    .section-right .section-card {
-      width: 38.2%;
-      border-right: none;
-      border-top-right-radius: 0;
-      border-bottom-right-radius: 0;
-    }
-
-    /* Full width: touches both frame edges */
+    /* Full width: touches both edges (used by contact footer) */
     .section-full .section-card {
       width: 100%;
       border-left: none;
@@ -185,73 +169,28 @@
 
   /* Varying opacity per section type for depth progression */
   .section-hero .section-card {
-    background: hsla(30, 10%, 98%, 0.92);
+    background: hsla(30, 10%, 98%, 0.88);
   }
 
   .section-contact .section-card {
     background: hsla(30, 10%, 98%, 0.82);
   }
 
-  /* ========================================
-     SCROLLABLE SECTION CONTENT
-     Header stays fixed, content scrolls
-     ======================================== */
+  /* Section heading stays fixed at top of card */
   .section-heading {
-    flex-shrink: 0; /* Never shrink the heading */
+    flex-shrink: 0;
   }
 
-  /* Content containers that scroll when overflow */
+  /* Content containers flow naturally — cards grow to content */
   .experience-list,
   .skills-tiered,
   .projects-compact {
     flex: 1;
-    overflow-y: auto;
-    /* Subtle fade hint at bottom when scrollable */
-    mask-image: linear-gradient(
-      to bottom,
-      black calc(100% - var(--space-4)),
-      transparent 100%
-    );
-    -webkit-mask-image: linear-gradient(
-      to bottom,
-      black calc(100% - var(--space-4)),
-      transparent 100%
-    );
-    /* Add padding at bottom for fade area */
-    padding-bottom: var(--space-4);
   }
 
-  /* Remove mask when content doesn't overflow (JS will handle this) */
-  .experience-list:not(.is-scrollable),
-  .skills-tiered:not(.is-scrollable),
-  .projects-compact:not(.is-scrollable) {
-    mask-image: none;
-    -webkit-mask-image: none;
-    padding-bottom: 0;
-  }
-
-  /* Mobile: disable internal scrolling - content flows naturally */
-  @media (max-width: 639px) {
-    .experience-list,
-    .skills-tiered,
-    .projects-compact {
-      flex: none;
-      overflow-y: visible;
-      mask-image: none;
-      -webkit-mask-image: none;
-      padding-bottom: 0;
-    }
-  }
-
-  /* Sections with scrollable content: align to top */
+  /* Non-hero/contact cards align content to top */
   .section-framed:not(.section-hero):not(.section-contact) .section-card {
     justify-content: flex-start;
-  }
-
-  /* Hero and contact cards: no max-height constraint */
-  .section-hero .section-card,
-  .section-contact .section-card {
-    max-height: none;
   }
 
   /* ========================================
@@ -264,11 +203,6 @@
 
   /* Mobile: hero fills viewport with centered content */
   @media (max-width: 639px) {
-    .section-hero {
-      min-height: 100vh;
-      min-height: 100dvh;
-    }
-
     .section-hero .section-card {
       justify-content: center;
       min-height: calc(100dvh - 2 * var(--frame-size-x));
@@ -278,52 +212,101 @@
   @media (min-width: 1024px) {
     .section-hero {
       align-items: flex-end; /* Card anchored to bottom */
+      /* Shrink the section so ~32px of the column plate peeks into view,
+         visually connecting the hero card to the main column and signalling
+         "scroll down". Small enough that the hero card only moves up slightly. */
+      min-height: calc(100vh - 32px);
+      min-height: calc(100dvh - 32px);
+      /* Remove bottom padding so the hero card's bottom edge meets the
+         column plate's top edge with no gap. */
+      padding-bottom: 0;
     }
 
     .section-hero .section-card {
-      width: 38.2%; /* Inverted golden ratio - more negative space */
+      width: 38.2%;
+      padding-block: var(--space-8);
+      /* Card's left and bottom edges meet the column plate (same color
+         + same x position) so the two form one continuous frosted surface.
+         Top and right are the card's own visible edges. */
       border-left: none;
+      border-bottom: none;
       border-top-left-radius: 0;
       border-bottom-left-radius: 0;
-      border-bottom: none;
-      padding-block: var(--space-8);
+      border-bottom-right-radius: 0;
     }
   }
 
   /* ========================================
-     CONTACT SECTION - Full height, card at bottom
-     Golden ratio: 38.2% of viewport for contact area
+     COLUMN WRAPPER (desktop only)
+     A 38.2%-wide frosted plate anchored to the
+     LEFT inside edge of the outer viewport frame.
+     The outer frame (body::before) handles all
+     visible borders; the plate itself is borderless.
      ======================================== */
-  .section-contact {
-    min-height: 100vh;
-    min-height: 100dvh;
-    align-items: flex-end; /* Push card to bottom */
+  .column-wrap {
+    display: block;
   }
 
+  @media (min-width: 1024px) {
+    .column-wrap {
+      position: relative;
+      /* Anchor flush against the outer frame's inside-left edge */
+      margin-left: var(--frame-size);
+      /* Match the hero card width exactly (38.2% of the frame content area) */
+      width: calc((100% - 2 * var(--frame-size)) * 0.382);
+      background: hsla(30, 10%, 98%, 0.88);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      /* Right border marks the plate's visible edge; left edge meets the frame */
+      border-right: 1px solid hsla(30, 10%, 80%, 0.6);
+      /* No inset top highlight — it would draw a 1px white line at the
+         seam where the hero card meets the plate. No drop shadow either. */
+    }
+
+    /* Column sections inside the wrapper: transparent, borderless, no
+       per-section plate. Card padding still applies for internal spacing. */
+    .column-wrap .section-framed {
+      padding: 0;
+      min-height: auto;
+    }
+
+    .column-wrap .section-framed::before {
+      display: none;
+    }
+
+    .column-wrap .section-card {
+      width: 100%;
+      background: transparent;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border: none;
+      box-shadow: none;
+      border-radius: 0;
+      padding: var(--space-8) var(--space-6);
+    }
+  }
+
+  /* ========================================
+     CONTACT SECTION
+     Desktop: takes its own 100vh with the footer
+     band pinned to the bottom. Creates breathing
+     room so the column plate is fully scrolled off
+     before contact comes into view.
+     Mobile: natural flow.
+     ======================================== */
   .section-contact .section-card {
-    height: calc(38.2vh - var(--frame-size));
-    height: calc(38.2dvh - var(--frame-size));
-    min-height: 220px;
-    flex: none; /* Don't stretch */
+    flex: none;
     padding-block: var(--space-5);
-    border-bottom: none;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
-    /* Center content vertically in the shorter card */
     justify-content: center;
   }
 
-  /* Mobile: natural flow with golden ratio minimum */
   @media (max-width: 639px) {
     .section-contact {
       min-height: auto;
-      align-items: stretch;
     }
 
     .section-contact .section-card {
-      height: auto;
       min-height: 38.2dvh; /* Golden ratio minimum */
-      flex: none;
     }
   }
 
@@ -334,26 +317,19 @@
   }
 
   @media (min-width: 1024px) {
-    .section-contact .section-card {
-      height: calc(38.2vh - var(--frame-size));
-      height: calc(38.2dvh - var(--frame-size));
-      padding-block: var(--space-8);
+    .section-contact {
+      min-height: 100vh;
+      min-height: 100dvh;
+      align-items: flex-end; /* Pin footer band to the bottom of the section */
     }
-  }
 
-  /* ========================================
-     PROJECT SECTIONS - Layout Overrides
-     Full width card with golden ratio inside
-     ======================================== */
-  .section-project {
-    justify-content: stretch;
-  }
-
-  @media (min-width: 1024px) {
-    .section-project .section-card {
+    .section-contact .section-card {
       width: 100%;
+      padding-block: var(--space-8);
+      /* Touches the outer frame on left/right/bottom */
       border-left: none;
       border-right: none;
+      border-bottom: none;
       border-radius: 0;
     }
   }

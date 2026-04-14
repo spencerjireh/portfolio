@@ -204,7 +204,7 @@
     <a href="#hero" class="dropdown-link">Home</a>
     <a href="#experience" class="dropdown-link">Experience</a>
     <a href="#skills" class="dropdown-link">Tech Stack</a>
-    <a href="#projects-index" class="dropdown-link">Projects</a>
+    <a href="#projects" class="dropdown-link">Projects</a>
     <a href="#contact" class="dropdown-link">Contact</a>
     <button type="button" class="dropdown-link" data-change-painting>Dream</button>
   </nav>
@@ -242,43 +242,11 @@
     </div>
   </section>
 
-  <!-- Experience Section - Right Card -->
-  <section id="experience" class="section-framed section-right">
-    <!-- Detail Panel - appears in left empty space on desktop -->
-    <div class="experience-detail-panel" data-experience-panel aria-hidden="true">
-      <button class="panel-close-btn" data-panel-close aria-label="Close details">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M18 6L6 18M6 6l12 12"/>
-        </svg>
-      </button>
-      <div class="panel-content">
-        <header class="panel-header">
-          <h3 class="panel-title" data-panel-title></h3>
-          <p class="panel-company" data-panel-company></p>
-          <p class="panel-duration" data-panel-duration></p>
-        </header>
-        <div class="panel-body">
-          <p class="panel-description" data-panel-description></p>
-          <div class="panel-section">
-            <h4 class="panel-section-title">Responsibilities</h4>
-            <ul class="panel-responsibilities" data-panel-responsibilities></ul>
-          </div>
-          <div class="panel-section">
-            <h4 class="panel-section-title">Tech Stack</h4>
-            <p class="panel-tech" data-panel-tech></p>
-          </div>
-        </div>
-        <footer class="panel-footer">
-          <a class="panel-link" data-panel-link target="_blank" rel="noopener noreferrer">
-            Visit Company
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/>
-            </svg>
-          </a>
-        </footer>
-      </div>
-    </div>
+  <!-- Continuous 38.2% column: experience, skills, projects share one frame + plate -->
+  <main class="column-wrap">
 
+  <!-- Experience Section -->
+  <section id="experience" class="section-framed section-left">
     <div class="section-card">
       <h2 class="section-heading">Experience</h2>
 
@@ -349,7 +317,7 @@
     </div>
   </section>
 
-  <!-- Skills Section - Left Card -->
+  <!-- Skills Section -->
   <section id="skills" class="section-framed section-left">
     <div class="section-card">
       <h2 class="section-heading">Tech Stack</h2>
@@ -463,25 +431,80 @@
     </div>
   </section>
 
-  <!-- Projects Index Section -->
-  <section id="projects-index" class="section-framed section-right section-projects-index">
+  <!-- Projects heading anchor (actual project sections injected dynamically by renderers.ts) -->
+  <section id="projects" class="section-framed section-left section-projects-heading">
     <div class="section-card">
-      <div class="projects-index-layout">
-        <div class="projects-index-intro">
-          <h2 class="section-heading">Projects</h2>
-          <p class="projects-index-description">Selected work spanning full-stack development, machine learning, and research. Each project represents a unique challenge solved through thoughtful engineering.</p>
-          <p class="projects-index-hint">Click or scroll to explore.</p>
-        </div>
-        <nav class="projects-index-nav"></nav>
-      </div>
+      <h2 class="section-heading">Projects</h2>
+      <p class="projects-lede">Selected work spanning full-stack development, machine learning, and research.</p>
     </div>
   </section>
 
-  <!-- Project Side Navigation (Desktop) -->
-  <nav class="project-side-nav" data-project-nav aria-label="Project navigation"></nav>
+  </main><!-- /.column-wrap -->
 
-  <!-- Project Dots Navigation (Mobile) -->
-  <nav class="project-dots-nav" data-project-dots aria-label="Project navigation"></nav>
+  <!-- Detail Panel - fixed right-side, serves both experience + project items -->
+  <aside class="detail-panel" data-detail-panel aria-hidden="true">
+    <button class="panel-close-btn" data-panel-close aria-label="Close details">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M18 6L6 18M6 6l12 12"/>
+      </svg>
+    </button>
+    <div class="panel-content">
+
+      <!-- Experience block -->
+      <div class="panel-block panel-block-experience">
+        <header class="panel-header">
+          <h3 class="panel-title" data-panel-title></h3>
+          <p class="panel-company" data-panel-company></p>
+          <p class="panel-duration" data-panel-duration></p>
+        </header>
+        <div class="panel-body">
+          <p class="panel-description" data-panel-description></p>
+          <div class="panel-section">
+            <h4 class="panel-section-title">Responsibilities</h4>
+            <ul class="panel-responsibilities" data-panel-responsibilities></ul>
+          </div>
+          <div class="panel-section">
+            <h4 class="panel-section-title">Tech Stack</h4>
+            <p class="panel-tech" data-panel-tech></p>
+          </div>
+        </div>
+        <footer class="panel-footer">
+          <a class="panel-link" data-panel-link target="_blank" rel="noopener noreferrer">
+            Visit Company
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/>
+            </svg>
+          </a>
+        </footer>
+      </div>
+
+      <!-- Project block -->
+      <div class="panel-block panel-block-project">
+        <header class="panel-header">
+          <span class="panel-project-num" data-panel-project-num></span>
+          <h3 class="panel-title" data-panel-project-title></h3>
+          <div class="panel-project-tags" data-panel-project-tags></div>
+        </header>
+        <div class="panel-body">
+          <div class="panel-project-descriptions" data-panel-project-descriptions></div>
+          <div class="panel-section">
+            <h4 class="panel-section-title" data-panel-project-highlights-title>Key Highlights</h4>
+            <ul class="panel-project-highlights" data-panel-project-highlights></ul>
+          </div>
+          <div class="panel-section">
+            <h4 class="panel-section-title">Tech Stack</h4>
+            <ul class="panel-project-tech" data-panel-project-tech></ul>
+          </div>
+          <div class="panel-project-extra" data-panel-project-extra></div>
+        </div>
+        <footer class="panel-footer">
+          <div class="panel-project-links" data-panel-project-links></div>
+          <p class="panel-project-note" data-panel-project-note></p>
+        </footer>
+      </div>
+
+    </div>
+  </aside>
 
   <!-- Contact Section - Full Width Bottom -->
   <section id="contact" class="section-framed section-full section-contact">
@@ -500,7 +523,10 @@
           </div>
         </div>
       </div>
-      <p class="contact-footer">© 2026 Spencer Jireh G. Cebrian</p>
+      <div class="contact-footer-row">
+        <a href="#hero" class="back-to-top">↑ Back to top</a>
+        <p class="contact-footer">© 2026 Spencer Jireh G. Cebrian</p>
+      </div>
     </div>
   </section>
 
