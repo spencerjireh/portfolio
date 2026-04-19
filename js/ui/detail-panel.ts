@@ -43,7 +43,8 @@ export function initDetailPanel(): () => void {
 
   let pinnedItem: HTMLElement | null = null;
   let hoveredItem: HTMLElement | null = null;
-  let isDesktop = window.innerWidth >= 1024;
+  const desktopMq = window.matchMedia('(min-width: 1024px)');
+  let isDesktop = desktopMq.matches;
   let hideTimeout: ReturnType<typeof setTimeout> | null = null;
 
   const PANEL_LINGER_DURATION = 1000;
@@ -192,7 +193,9 @@ export function initDetailPanel(): () => void {
     panel.setAttribute('aria-hidden', 'true');
   };
 
-  // ── Mobile experience accordion (unchanged from pre-rework behavior) ──
+  // Build accordion sections with DOM APIs so text with <, >, or & stays literal.
+  // responsibilities.innerHTML is a live subtree (already renderer-escaped <li>s), not
+  // a text round-trip, so copying it is safe.
   const generateAccordion = (item: HTMLElement): HTMLElement | null => {
     const detail = item.querySelector('.experience-detail-content');
     if (!detail) return null;
@@ -204,37 +207,62 @@ export function initDetailPanel(): () => void {
 
     const accordion = document.createElement('div');
     accordion.className = 'experience-accordion';
-    accordion.innerHTML = `
-      ${
-        description
-          ? `
-      <div class="experience-accordion-section">
-        <p class="experience-accordion-description">${description}</p>
-      </div>`
-          : ''
-      }
-      <div class="experience-accordion-section">
-        <h4 class="experience-accordion-title">Responsibilities</h4>
-        <ul class="experience-accordion-list">${responsibilities?.innerHTML || ''}</ul>
-      </div>
-      <div class="experience-accordion-section">
-        <h4 class="experience-accordion-title">Tech Stack</h4>
-        <p class="experience-accordion-content">${tech}</p>
-      </div>
-      ${
-        website
-          ? `
-      <div class="experience-accordion-section">
-        <a href="${escUrl(website)}" target="_blank" rel="noopener noreferrer" class="experience-accordion-link">
-          Visit Company
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/>
-          </svg>
-        </a>
-      </div>`
-          : ''
-      }
-    `;
+
+    const makeSection = (): HTMLDivElement => {
+      const s = document.createElement('div');
+      s.className = 'experience-accordion-section';
+      return s;
+    };
+
+    if (description) {
+      const s = makeSection();
+      const p = document.createElement('p');
+      p.className = 'experience-accordion-description';
+      p.textContent = description;
+      s.append(p);
+      accordion.append(s);
+    }
+
+    {
+      const s = makeSection();
+      const h = document.createElement('h4');
+      h.className = 'experience-accordion-title';
+      h.textContent = 'Responsibilities';
+      const ul = document.createElement('ul');
+      ul.className = 'experience-accordion-list';
+      if (responsibilities) ul.innerHTML = responsibilities.innerHTML;
+      s.append(h, ul);
+      accordion.append(s);
+    }
+
+    {
+      const s = makeSection();
+      const h = document.createElement('h4');
+      h.className = 'experience-accordion-title';
+      h.textContent = 'Tech Stack';
+      const p = document.createElement('p');
+      p.className = 'experience-accordion-content';
+      p.textContent = tech;
+      s.append(h, p);
+      accordion.append(s);
+    }
+
+    if (website) {
+      const s = makeSection();
+      const a = document.createElement('a');
+      a.href = escUrl(website);
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.className = 'experience-accordion-link';
+      a.append(document.createTextNode('Visit Company '));
+      a.insertAdjacentHTML(
+        'beforeend',
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>',
+      );
+      s.append(a);
+      accordion.append(s);
+    }
+
     return accordion;
   };
 
@@ -393,24 +421,20 @@ export function initDetailPanel(): () => void {
 
   for (const section of regionSections) regionObserver.observe(section);
 
-  const handleResize = (): void => {
-    const wasDesktop = isDesktop;
-    isDesktop = window.innerWidth >= 1024;
-
-    if (wasDesktop !== isDesktop) {
-      clearHideTimeout();
-      hoveredItem = null;
-      closePanel();
-      experienceList
-        ?.querySelectorAll<HTMLElement>('[data-experience]')
-        .forEach((item) => {
-          item.classList.remove('is-expanded', 'is-active');
-          item.querySelector('.experience-accordion')?.remove();
-        });
-    }
+  const onBreakpointChange = (e: MediaQueryListEvent): void => {
+    isDesktop = e.matches;
+    clearHideTimeout();
+    hoveredItem = null;
+    closePanel();
+    experienceList
+      ?.querySelectorAll<HTMLElement>('[data-experience]')
+      .forEach((item) => {
+        item.classList.remove('is-expanded', 'is-active');
+        item.querySelector('.experience-accordion')?.remove();
+      });
   };
 
-  window.addEventListener('resize', handleResize, { signal: ac.signal });
+  desktopMq.addEventListener('change', onBreakpointChange, { signal: ac.signal });
 
   return () => {
     ac.abort();

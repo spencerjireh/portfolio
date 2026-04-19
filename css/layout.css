@@ -223,7 +223,7 @@
     }
 
     .section-hero .section-card {
-      width: 38.2%;
+      width: calc(var(--column-ratio) * 100%);
       padding-block: var(--space-8);
       /* Card's left and bottom edges meet the column plate (same color
          + same x position) so the two form one continuous frosted surface.
@@ -252,8 +252,8 @@
       position: relative;
       /* Anchor flush against the outer frame's inside-left edge */
       margin-left: var(--frame-size);
-      /* Match the hero card width exactly (38.2% of the frame content area) */
-      width: calc((100% - 2 * var(--frame-size)) * 0.382);
+      /* Matches the hero card width exactly — single source of truth in --column-ratio */
+      width: calc((100% - 2 * var(--frame-size)) * var(--column-ratio));
       background: hsla(30, 10%, 98%, 0.88);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);

@@ -8,6 +8,7 @@
        ======================================== */
     --phi: 1.618;
     --phi-inverse: 0.618;
+    --column-ratio: 0.382; /* 38.2% — column plate width, hero card width, detail panel split */
 
     /* ========================================
        SPACING SCALE (Golden ratio influenced)

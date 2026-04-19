@@ -723,9 +723,9 @@
       top: var(--frame-size);
       right: var(--frame-size);
       bottom: var(--frame-size);
-      /* Left edge sits exactly at the column plate's right edge.
-         Plate is at margin-left: frame-size + width: calc((100% - 2*frame-size) * 0.382). */
-      left: calc(var(--frame-size) + (100% - 2 * var(--frame-size)) * 0.382);
+      /* Left edge sits exactly at the column plate's right edge. Plate width
+         is driven by --column-ratio; both sites must stay in sync. */
+      left: calc(var(--frame-size) + (100% - 2 * var(--frame-size)) * var(--column-ratio));
       background: hsla(30, 10%, 98%, 0.88);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
@@ -749,6 +749,12 @@
       opacity: 1;
       visibility: visible;
       transform: translateX(0);
+    }
+
+    /* Both experience and project bodies scroll when content overflows */
+    .detail-panel .panel-body {
+      overflow-y: auto;
+      padding-right: var(--space-2);
     }
   }
 
@@ -1072,12 +1078,6 @@
 
   .panel-project-note:empty {
     display: none;
-  }
-
-  /* Panel body scrollable */
-  .panel-block-project .panel-body {
-    overflow-y: auto;
-    padding-right: var(--space-2);
   }
 
   /* ========================================
