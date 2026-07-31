@@ -52,10 +52,12 @@ export const INK_INDIGO = [0.435, 0.482, 0.612] as const; // #6F7B9C
 
 /**
  * Plate separation: the rose prints in six tonal bands, each in its own ink,
- * indexed 0 (deepest shadow) to 5 (highlight). The ramp runs cool to warm --
- * shadows blue-green, the body madder, lit faces ochre, highlights bone --
- * so five inks read as one print rather than five arbitrary colors.
- * Index order must match the dither shader's decode chain.
+ * indexed 0 (deepest shadow) to 5 (highlight). The print is LIGHT-KEYED --
+ * bone is the majority plate, holding the lit petal faces, with plum carrying
+ * the shading beneath it and the warm inks confined to the recesses. Sage
+ * stays at the bottom, covering least area.
+ * Index order must match the dither shader's decode chain; see the comment
+ * there for why plum and ochre are not in strict cool-to-warm order.
  */
 export const BAND_COUNT = 6;
 
@@ -78,3 +80,32 @@ export const PRECESS = {
   /** Seconds per full circuit of the cone */
   PERIOD_S: 44,
 } as const;
+
+/**
+ * Breeze. Gusts arrive in waves rather than blowing continuously; the whole
+ * bloom nods a beat AFTER the petals start moving, which is the part that
+ * reads as air rather than wobble. Tuned to "barely there": peak rim travel
+ * is about two dither dots.
+ */
+export const WIND = {
+  /** Rim travel at full gust, world units (~2 dots at the current fit scale) */
+  AMPLITUDE: 0.013,
+  /** Whole-bloom nod at full gust (radians) */
+  NOD: 0.011,
+  /** Seconds the nod trails the petals by */
+  NOD_LAG_S: 0.9,
+  /** Two incommensurate gust periods, so the breeze never feels metronomic */
+  PERIOD_A_S: 12,
+  PERIOD_B_S: 17,
+} as const;
+
+/**
+ * Gust envelope in [0, 1]. Cubed half-sines give a slow swell and a long
+ * quiet between gusts; a raw sine would breathe in and out forever with no
+ * rest, which reads as mechanical.
+ */
+export function gustEnvelope(elapsedS: number): number {
+  const a = Math.max(0, Math.sin((2 * Math.PI * elapsedS) / WIND.PERIOD_A_S));
+  const b = Math.max(0, Math.sin((2 * Math.PI * elapsedS) / WIND.PERIOD_B_S + 1.3));
+  return 0.62 * a ** 3 + 0.38 * b ** 3;
+}

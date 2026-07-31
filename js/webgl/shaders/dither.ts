@@ -21,14 +21,21 @@ export const ditherShader = {
     u_boneColor: { value: new THREE.Vector3(0.953, 0.941, 0.91) },
     u_voidColor: { value: new THREE.Vector3(0.024, 0.027, 0.031) },
     // Plate inks, band 0 (deepest shadow) through band 5 (highlight).
-    // Cool to warm: sage sits at the very bottom where green reads as shade
-    // rather than foliage -- it covers the least area there. The body of the
-    // bloom lands on indigo/plum, lit faces on madder/ochre.
+    // Sage still sits at the very bottom, where green reads as shade rather
+    // than foliage and covers the least area.
+    // Plum and ochre are DELIBERATELY out of a strict cool-to-warm order.
+    // Once bone became the majority plate, whichever ink sits directly below
+    // it inherits the whole second-largest region -- the tonal distribution
+    // piles up just under the highlight threshold. With ochre there the bloom
+    // printed cream-and-gold, warm shadows on a light key, which is the
+    // opposite of the intended cool shade. Plum at band 4 is what makes the
+    // shading read cool; the warm inks drop to the recesses, where madder
+    // reads as light bouncing around inside the bloom.
     u_ink0: { value: new THREE.Vector3(...INK_SAGE) },
     u_ink1: { value: new THREE.Vector3(...INK_INDIGO) },
-    u_ink2: { value: new THREE.Vector3(...INK_PLUM) },
+    u_ink2: { value: new THREE.Vector3(...INK_OCHRE) },
     u_ink3: { value: new THREE.Vector3(...INK_MADDER) },
-    u_ink4: { value: new THREE.Vector3(...INK_OCHRE) },
+    u_ink4: { value: new THREE.Vector3(...INK_PLUM) },
     // Stretch: cursor shimmer via displacement buffer (no-op at strength 0)
     tDisplacement: { value: null as THREE.Texture | null },
     u_shimmerStrength: { value: 0.0 },

@@ -6,7 +6,7 @@
  */
 
 import * as THREE from 'three';
-import { DEFAULT_ROSE, PRECESS, type RoseParams } from './rose-params';
+import { DEFAULT_ROSE, PRECESS, type RoseParams, WIND, gustEnvelope } from './rose-params';
 import { displacementShader } from './shaders/displacement';
 import { createBayerTexture, createNeutralDisplacementTexture, ditherShader } from './shaders/dither';
 import { buildRoseGeometry, indicesPerThetaColumn, roseShader } from './shaders/rose';
@@ -126,8 +126,11 @@ export class ThreeManager {
 
     // One mesh gets the whole budget now that the satellites are gone: fine
     // enough that the engraved creases stay clean at full plate size
+    // xSegs went up with the reflex: the tip rolls through most of a right
+    // angle over the last half of the cross-section, and at 20 that curl
+    // faceted into a visible bevel instead of a roll.
     this.thetaSegs = this.isMobile ? 512 : 1024;
-    this.xSegs = this.isMobile ? 12 : 20;
+    this.xSegs = this.isMobile ? 16 : 28;
     this.roseGeometry = buildRoseGeometry(this.thetaSegs, this.xSegs);
     this.roseMaterial = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(roseShader.uniforms),
@@ -335,15 +338,30 @@ export class ThreeManager {
    */
   setPrecession(elapsedS: number): void {
     const phase = (2 * Math.PI * elapsedS) / PRECESS.PERIOD_S;
-    this.roseGroup.rotation.x = TILT_X + PRECESS.AMPLITUDE * Math.sin(phase);
-    this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase);
+
+    // The nod trails the petals: air reaches the margins before the whole
+    // bloom leans. Without the lag the two move as one and it reads as the
+    // camera shaking rather than the flower being pushed.
+    const nod = gustEnvelope(elapsedS - WIND.NOD_LAG_S) * WIND.NOD;
+
+    this.roseGroup.rotation.x = TILT_X + PRECESS.AMPLITUDE * Math.sin(phase) + nod;
+    this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase) + nod * 0.6;
   }
 
   /**
-   * Update time uniform (feeds the displacement simulation only)
+   * Update time uniform: drives the displacement simulation, and the rose's
+   * own breeze and ink drift. Left at 0 on mobile and under reduced motion,
+   * where the spatial half of both terms still varies.
    */
   updateTime(time: number): void {
     this.displacementMaterial.uniforms.u_time.value = time;
+
+    // Desktop only, for the same reason precession is: the mobile loop sleeps
+    // when the scene settles, so a breeze would either keep it awake forever
+    // or freeze mid-gust and then jump when scroll wakes it.
+    if (this.isMobile) return;
+    this.roseMaterial.uniforms.u_time.value = time;
+    this.roseMaterial.uniforms.u_windGust.value = gustEnvelope(time);
   }
 
   /**
@@ -391,8 +409,9 @@ export class ThreeManager {
     const rWorld = ROSE_EXTENT * ROSE_SCALE;
     const dist = this.roseCamera.position.z;
     const roomX = halfW - this.roseGroup.position.x;
-    // Budget for the steepest pose the precession reaches, not the base tilt
-    const pitch = Math.abs(TILT_X) + PRECESS.AMPLITUDE;
+    // Budget for the steepest pose the precession reaches, not the base tilt,
+    // plus the gust nod stacked on top of it
+    const pitch = Math.abs(TILT_X) + PRECESS.AMPLITUDE + WIND.NOD;
     // The half leaning toward the camera magnifies in perspective; the far
     // half foreshortens. Precession swaps which is which, so both edges get
     // the near-half budget.

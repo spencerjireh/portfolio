@@ -22,21 +22,46 @@ export const roseShader = {
     // Aimed for the face-forward pose: upper left, well in front of the plane,
     // so the petal faces catch light and the recesses fall away
     u_lightDir: { value: new THREE.Vector3(-0.35, 0.5, 0.79).normalize() },
-    u_ambient: { value: 0.36 },
-    u_fill: { value: 0.26 },
+    // Tone spread across the six plates. These were set so that an unlit
+    // surface already landed at 0.49 -- the plum/madder boundary -- with a
+    // hard max(ndl, 0) term on top, so every away-facing petal pinned to one
+    // value and the whole bloom printed in two inks out of six. Weighting the
+    // wrapped term over the clamped one gives the away-facing half somewhere
+    // to go, and the plate separation the palette was designed for shows up.
+    u_ambient: { value: 0.30 },
+    u_diffuse: { value: 0.55 },
+    u_fill: { value: 0.45 },
     u_rimStrength: { value: 0.12 },
     // Depth tone: view-space z of the bloom center, and luma gained per world
     // unit in front of it (the bloom spans roughly +/- 0.7 around the ref)
     u_depthRef: { value: -3.0 },
-    u_depthLift: { value: 0.3 },
+    u_depthLift: { value: 0.30 },
     // Narrow seam, moderate depth: at width 0.5 / depth 0.85 the crease was a
     // gradient across half the petal, dragging whole faces down several bands
     // and starving the warm inks
-    u_creaseWidth: { value: 0.3 },
-    u_creaseDepth: { value: 0.55 },
+    u_creaseWidth: { value: 0.40 },
+    u_creaseDepth: { value: 0.68 },
     // Darkest printable band: bone-on-void has no gray, so a zero band is a
     // hole in the silhouette rather than a shadow
     u_shadowFloor: { value: 0.3 },
+    // Densest printable band. Band 5 used to land on exactly 1.0, so every
+    // Bayer cell passed and bone printed as flat unbroken ink -- invisible
+    // while bone covered nothing, but the moment it became the majority plate
+    // the largest region of the bloom lost its halftone. Under 1.0 the top
+    // plate stays a dense dot field with void speckling through.
+    u_highlightDensity: { value: 0.88 },
+    // Light-key tone window. The rose's normals cluster hard -- median luma
+    // ~0.44, three quarters of the bloom under 0.5 -- so the distribution has
+    // to be expanded, not just lifted. Everything at or above u_toneWhite
+    // prints bone; everything at or below u_toneBlack bottoms out in the cool
+    // plates; the gamma decides how the middle splits between them.
+    // A linear contrast+lift was tried first and fails: it raises the CREASES
+    // along with the faces, so bone arrives but plum and indigo drop to half a
+    // percent and the bloom has no cool shadow anywhere. A black point is what
+    // lets a creased seam fall out of the window instead of riding up with it.
+    u_toneBlack: { value: 0.04 },
+    u_toneWhite: { value: 0.445 },
+    u_toneGamma: { value: 1.6 },
     // Tonal bands, one ink per band (see BAND_COUNT in rose-params)
     u_bandCount: { value: 6.0 },
     // Engraved outline: near-silhouette darkening applied AFTER toon banding
@@ -46,6 +71,47 @@ export const roseShader = {
     // Inked petal rim (aX near 1), independent of view angle
     u_rimInkStart: { value: 0.9 },
     u_rimInk: { value: 0.85 },
+
+    // --- Botany terms (see the vertex shader for what each one does) ---
+    // Seconds since load; drives the breeze and the ink drift. Frozen at 0 on
+    // mobile and under reduced motion, where the spatial terms still vary.
+    u_time: { value: 0.0 },
+    // Reflex: extra opening angle accumulated along the petal's own length,
+    // so the tip rolls back under instead of ending in a flat tab
+    u_curl: { value: 0.30 },
+    u_curlStart: { value: 0.5 },
+    // Cupping: the petal bows across its width into a bowl. Rose bloom form is
+    // described as moderately cupped to globular; a flat ribbon is neither.
+    u_cup: { value: 0.07 },
+    // Per-petal opening angle (radians). Without this the outer whorl splays
+    // at one uniform angle, quantizes to a single plate, and prints as a flat
+    // skirt -- six petals reading as one sheet of crumpled paper.
+    u_petalTilt: { value: 0.10 },
+    // Furl occlusion: how far the tightly wound center is darkened. The bud
+    // spikes a full world unit toward the camera, so u_depthLift was printing
+    // it as the brightest thing on the plate -- a flare where a rose has its
+    // deepest shadow. A furl occludes itself; this is that shadow.
+    u_furlShade: { value: 0.62 },
+    // Per-petal tone jitter, in luma. One band is 1/6, so this is a little
+    // over half a plate either way -- enough to push neighbouring petals onto
+    // different inks, not enough to read as noise instead of form.
+    u_petalToneAmp: { value: 0.05 },
+    // Cusped margin: amplitude of the out-of-plane fold, and where along the
+    // cross-section it starts. Frequency is cusps per half-petal.
+    u_cuspAmp: { value: 0.03 },
+    u_cuspFreq: { value: 2.0 },
+    u_cuspStart: { value: 0.55 },
+    // Per-petal variation: how far the scallop phase is allowed to wander.
+    // Must stay well under u_petalDensity or the scallop reverses and folds.
+    u_jitter: { value: 0.22 },
+    // Breeze: rim travel in world units at full gust, and the gust envelope
+    // itself (0 at rest), driven from scene-controller so the whole-bloom nod
+    // can share one source of truth
+    u_windAmp: { value: 0.013 },
+    u_windGust: { value: 0.0 },
+    // Ink drift: luma bias that walks a petal between plates. One band is
+    // 1/6 of the range, so this is a little under one plate either way.
+    u_driftAmp: { value: 0.03 },
   },
 
   vertexShader: /* glsl */ `
@@ -58,46 +124,151 @@ export const roseShader = {
     uniform float u_phiDecay;
     uniform float u_zCenter;
     uniform float u_taperStart;
+    uniform float u_time;
+    uniform float u_curl;
+    uniform float u_curlStart;
+    uniform float u_cup;
+    uniform float u_cuspAmp;
+    uniform float u_cuspFreq;
+    uniform float u_cuspStart;
+    uniform float u_jitter;
+    uniform float u_petalTilt;
+    uniform float u_windAmp;
+    uniform float u_windGust;
 
     varying vec3 vViewPos;
     varying float vScallop;
     varying float vEdge;
+    varying float vDrift;
+    varying float vOpen;
+    varying float vFurl;
+    varying float vPetalTone;
 
     const float PI = 3.141592653589793;
+
+    float hash(float n) {
+      return fract(sin(n * 12.9898) * 43758.5453) * 2.0 - 1.0;
+    }
+
+    // Two incommensurate sines: a cheap wobble that never repeats over the
+    // bloom's 17*PI of theta. Per-petal variation HAS to come from something
+    // continuous in theta -- a hash of the petal index would tear the surface
+    // open at every mod() seam, since neighbouring petals share vertices.
+    float wob(float t, float phase) {
+      return sin(t * 0.83 + phase) * 0.6 + sin(t * 1.47 + phase * 2.3 + 1.7) * 0.4;
+    }
 
     void main() {
       // phi decays with theta, so high theta is the furled center; mapping
       // t=0 there keeps the column-ordered drawRange tracing center-out.
       float theta = mix(u_thetaMax, u_thetaMin, aT);
 
+      // Three decorrelated wobbles: petal width, reflex depth, margin
+      float jWidth = wob(theta, 0.0);
+      float jCurl = wob(theta, 2.9);
+      float jEdge = wob(theta, 5.1);
+
       // Taper the cross-section to nothing at the outer end. The strip's
       // free boundary at thetaMin is a straight radial rib -- untapered it
       // prints as a rectangular tab stuck to the silhouette. Narrowing the
       // petal over the last turn turns that rib into a furling tip.
-      float x = aX * smoothstep(1.0, u_taperStart, aT);
+      // The wobble makes petals unequal in length, which is most of what
+      // separates a bloom from a clockwork spiral.
+      float x = aX * smoothstep(1.0, u_taperStart, aT) * (1.0 + 0.08 * jEdge);
 
-      float phi = (PI / 2.0) * exp(-theta / (u_phiDecay * PI));
+      float phi0 = (PI / 2.0) * exp(-theta / (u_phiDecay * PI));
+
+      // How free this petal is: 0 in the wound bud, 1 out in the open whorls.
+      // Keyed to aT, not phi -- phi decays exponentially, so a phi-based ramp
+      // called the inner THIRD of the spiral "furled" and left reflex, cusps
+      // and wind confined to the outermost eighth, where none of them showed.
+      float open = smoothstep(0.25, 0.65, aT);
+      vOpen = open;
+
+      // The genuinely wound core -- a much tighter region than open inverted
+      vFurl = 1.0 - smoothstep(0.03, 0.25, aT);
+
+      // Every petal splays at its own angle. This is the term that breaks the
+      // outer whorl apart: neighbours a tenth of a radian off each other land
+      // on different plates, and the flat skirt becomes overlapping petals.
+      phi0 += u_petalTilt * open * jCurl;
 
       // Petal scallop; X = 1/2 on both sides of the mod() seam, so the
-      // surface stays crack-free on a shared-vertex grid.
-      float m = mod(u_petalDensity * theta, 2.0 * PI) / PI;
+      // surface stays crack-free on a shared-vertex grid. Jittering the phase
+      // (not the density) keeps that identity while making petals unequal.
+      float mArg = u_petalDensity * theta + u_jitter * jWidth;
+      float m = mod(mArg, 2.0 * PI) / PI;
       float q = (5.0 / 4.0) * (1.0 - m) * (1.0 - m) - 0.25;
       float X = 1.0 - 0.5 * q * q;
 
       // Distance from the inter-petal seam, for engraved crease shading
       vScallop = min(m, 2.0 - m);
 
+      // Petal-center profile: 0 at both seams, 1 along the midline. Used for
+      // cupping and for the per-petal tone below.
+      float petalProfile = vScallop * (2.0 - vScallop);
+
+      // Per-petal tone. hash() of the petal index is discontinuous at the
+      // seam, and seam vertices are SHARED between neighbours -- but the
+      // profile is zero there, so both petals agree on the value and the
+      // varying stays single-valued. Each petal's tone swells to its own
+      // level along its midline and returns to neutral at its edges.
+      // The profile is squared off with a smoothstep: a raw bump would put a
+      // tonal gradient down the middle of every petal, and the band edge would
+      // print as a contour ring inside the form. Plateauing it means the petal
+      // is one flat plate that ramps to neutral only at its seams, where the
+      // crease is already dark enough to hide the transition.
+      vPetalTone = hash(floor(mArg / (2.0 * PI))) * smoothstep(0.0, 0.30, petalProfile);
+
       // aX = 1 is the petal's free rim; carried through so the fragment
       // stage can ink it as a line
       vEdge = aX;
 
       float b = 1.27689 * x - 1.0;
-      float y = 1.95653 * x * x * b * b * sin(phi);
+      float y = 1.95653 * x * x * b * b * sin(phi0);
+
+      // Cupping: bow the petal across its width so the face holds light.
+      // Peaks at the petal's midline, zero at both seams, growing toward the
+      // rim -- without it every petal shades like a flat ribbon.
+      y += u_cup * open * petalProfile * x * x;
+
+      // Cusped margin. Rose petals are the documented exception to smooth
+      // edge ripple: Mainardi-Codazzi-Peterson stress focusing folds the
+      // margin into DISCRETE SHARP POINTS rather than the gentle Gauss
+      // undulation every other petal and leaf gets. Keeping the sign of the
+      // sine while sharpening its magnitude is what makes cusps instead of
+      // waves -- adjacent lobes fold opposite ways and meet at a point.
+      float ca = PI * u_cuspFreq * m + jEdge * 1.4;
+      float sca = sin(ca);
+      float cusp = sign(sca) * pow(abs(sca), 0.4);
+      y += u_cuspAmp * open * cusp * smoothstep(u_cuspStart, 1.0, aX);
+
+      // Breeze: a travelling wave gated by the gust envelope. Weighted by
+      // aX*aX so the margin flutters and the petal base stays anchored --
+      // moving the whole surface reads as jelly, not air.
+      float wind = sin(u_time * 1.3 + theta * 0.42) * 0.7 + sin(u_time * 0.77 + theta * 0.9 + 2.2) * 0.3;
+      float gustHere = u_windAmp * u_windGust * open * wind * aX * aX;
+      y += gustHere;
+
+      // Reflex. Nylander's phi is the petal's opening angle; letting it keep
+      // growing along the petal's OWN length rolls the tip back under, which
+      // is the single strongest cue that this is a flower. The formula on the
+      // plate stays true -- phi is now a function of theta and x, not theta
+      // alone.
+      float phi = phi0 + u_curl * open * (1.0 + 0.3 * jCurl) * smoothstep(u_curlStart, 1.0, aX);
 
       float r = X * (x * sin(phi) + y * cos(phi));
       float z = X * (x * cos(phi) - y * sin(phi)) - u_zCenter;
 
-      vec3 pos = vec3(r * sin(theta), r * cos(theta), z);
+      // Lateral half of the breeze: the same wave swings the rim sideways, so
+      // the flutter isn't purely in and out of the plane
+      float thetaW = theta + gustHere * 0.55;
+      vec3 pos = vec3(r * sin(thetaW), r * cos(thetaW), z);
+
+      // Ink drift: a slow field over the spiral that biases luma before
+      // banding, so a petal walks from plum to madder and back. Periods of
+      // ~20s and ~27s are incommensurate, so the bloom never repeats a state.
+      vDrift = sin(theta * 0.55 + u_time * 0.31) * 0.6 + sin(theta * 1.13 + u_time * 0.23 + 2.0) * 0.4;
 
       vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
       vViewPos = mvPosition.xyz;
@@ -108,6 +279,7 @@ export const roseShader = {
   fragmentShader: /* glsl */ `
     uniform vec3 u_lightDir;
     uniform float u_ambient;
+    uniform float u_diffuse;
     uniform float u_fill;
     uniform float u_rimStrength;
     uniform float u_depthRef;
@@ -115,15 +287,26 @@ export const roseShader = {
     uniform float u_creaseWidth;
     uniform float u_creaseDepth;
     uniform float u_shadowFloor;
+    uniform float u_highlightDensity;
+    uniform float u_toneBlack;
+    uniform float u_toneWhite;
+    uniform float u_toneGamma;
     uniform float u_bandCount;
     uniform float u_outlineStart;
     uniform float u_outlineDepth;
     uniform float u_rimInkStart;
     uniform float u_rimInk;
+    uniform float u_driftAmp;
+    uniform float u_furlShade;
+    uniform float u_petalToneAmp;
 
     varying vec3 vViewPos;
     varying float vScallop;
     varying float vEdge;
+    varying float vDrift;
+    varying float vOpen;
+    varying float vFurl;
+    varying float vPetalTone;
 
     void main() {
       // Flat normals from screen-space derivatives (faceted shading dithers well)
@@ -137,23 +320,55 @@ export const roseShader = {
       vec3 viewDir = normalize(-vViewPos);
       float rim = pow(1.0 - abs(dot(normal, viewDir)), 2.0) * u_rimStrength;
 
-      float luma = u_ambient + 0.85 * lambert + u_fill * fill + rim;
+      float luma = u_ambient + u_diffuse * lambert + u_fill * fill + rim;
 
       // Depth tone: petals in front print lighter than the ones behind them.
       // Lambert alone gives near-identical values to stacked petals at the
       // same angle, so the layering vanishes into one flat field -- this is
       // what pushes each layer into its own band.
       luma += u_depthLift * (vViewPos.z - u_depthRef);
+
+      // Clamp BEFORE the shading terms below. The lit center runs well past 1
+      // on its own, so a multiply applied to the raw value gets eaten by the
+      // headroom and changes nothing.
+      luma = clamp(luma, 0.0, 1.0);
+
+      // Furl occlusion: the wound center sits deep in its own well and almost
+      // no light reaches it. Without this the depth lift prints the bud as the
+      // brightest thing on the plate, purely because it leans nearest the
+      // camera -- a flare where a rose has its deepest shadow.
+      luma *= mix(1.0, u_furlShade, vFurl);
+
+      // Per-petal tone. Geometry alone can't separate the outer whorl: those
+      // petals lie nearly flat, so a fifth of a radian of tilt moves them a
+      // third of a band and they still print as one sheet. Giving each petal
+      // its own tone is what an engraver does anyway -- the plate separates
+      // forms by assigning them tones, not by simulating light.
+      luma += u_petalToneAmp * vPetalTone;
+
+      // Ink drift: nudge luma just under one band before quantization, so a
+      // petal crosses a plate boundary every few seconds and the wash sweeps
+      // across the bloom. Applied HERE, not to the inks: the plates stay five
+      // fixed spot colors, and all that moves is which one a petal prints in.
+      luma += u_driftAmp * vDrift;
       luma = clamp(luma, 0.0, 1.0);
 
       // Engraved crease: darken toward the inter-petal seam so each petal
       // reads as a separate shape after two-tone quantization
+      // The open outer whorl needs the deepest seams: those petals lie nearly
+      // flat and shade almost identically, so the crease is the only thing
+      // telling one from the next. The furled center has plenty of self-shadow
+      // already and a deep seam there just eats the bud.
       float crease = smoothstep(0.0, u_creaseWidth, vScallop);
       luma *= mix(1.0 - u_creaseDepth, 1.0, crease);
 
-      // Slight gamma push: keeps the mid field from crowding the top band,
-      // while still letting lit petal faces print solid bone
-      luma = pow(luma, 1.05);
+      // Light-key window: normalize into [black, white], then gamma. Runs
+      // AFTER the crease so a darkened seam falls out of the bottom of the
+      // window and prints in the cool plates -- that is where this bloom's
+      // shadow now comes from, the raw lambert range being far too narrow to
+      // supply it on its own.
+      float t = clamp((luma - u_toneBlack) / max(u_toneWhite - u_toneBlack, 1e-4), 0.0, 1.0);
+      luma = pow(t, u_toneGamma);
 
       // Toon banding: smooth gradients turn to checkerboard mush under the
       // Bayer pass; discrete bands keep regions clean, dither only at edges.
@@ -166,7 +381,7 @@ export const roseShader = {
       // is a HOLE -- shaded petals and undersides would cut the silhouette to
       // pieces. The floor keeps every lit surface printing sparse stipple, so
       // only the contour below is allowed to reach true void.
-      luma = mix(u_shadowFloor, 1.0, luma);
+luma = mix(u_shadowFloor, u_highlightDensity, luma);
 
       // Engraved contour: darken near-silhouette fragments AFTER banding so
       // interior bands stay clean and overlapping petals separate. This is
