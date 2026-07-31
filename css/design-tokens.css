@@ -1,18 +1,21 @@
 /* Design Tokens - Foundation CSS Variables */
-/* Refined Minimalist Aesthetic */
+/* Printed Proofs: solid bone sheets on a near-black press table.
+   Strict two-tone — bone paper, ink type. No grays: hierarchy on
+   paper comes from size, italic, caps, and typewriter-vs-oldstyle. */
 
 @layer tokens {
   :root {
+    color-scheme: dark;
+
     /* ========================================
        GOLDEN RATIO CONSTANTS
        ======================================== */
     --phi: 1.618;
     --phi-inverse: 0.618;
-    --column-ratio: 0.382; /* 38.2% — column plate width, hero card width, detail panel split */
+    --column-ratio: 0.382; /* 38.2% — column sheet width, hero sheet width, detail panel split */
 
     /* ========================================
        SPACING SCALE (Golden ratio influenced)
-       Balanced scale with golden proportions at key intervals
        ======================================== */
     --space-1: 0.25rem;    /* 4px - micro */
     --space-2: 0.5rem;     /* 8px */
@@ -28,7 +31,6 @@
 
     /* ========================================
        TYPOGRAPHY SCALE (1.25 ratio - Major Third)
-       Base: 17px for improved readability
        ======================================== */
     --text-xs: 0.824rem;   /* 14px */
     --text-sm: 0.941rem;   /* 16px */
@@ -41,62 +43,79 @@
     --text-5xl: 3.815rem;  /* 64.9px */
     --text-6xl: 4.768rem;  /* 81px */
 
-    /* Font families */
-    --font-serif: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
-    --font-display: 'Cormorant Garamond', Georgia, serif;
-    --font-mono: 'Anonymous Pro', Monaco, 'Courier New', monospace;
+    /* Font families: oldstyle serif for text, typewriter for annotations */
+    --font-serif: 'Sorts Mill Goudy', Georgia, 'Times New Roman', serif;
+    --font-display: 'Sorts Mill Goudy', Georgia, serif;
+    --font-mono: 'Courier Prime', 'Courier New', monospace;
 
-    /* Font weights */
+    /* Font weights (Sorts Mill Goudy ships regular + italic only) */
     --font-regular: 400;
     --font-bold: 700;
 
-    /* Line heights - Golden ratio for body */
+    /* Line heights */
     --leading-tight: 1.2;
     --leading-normal: 1.618;
     --leading-relaxed: 1.75;
 
     /* ========================================
-       COLORS - LIGHT MODE
-       Monochromatic with subtle temperature shifts
+       COLORS - TWO-TONE PRINT
        ======================================== */
 
-    /* Backgrounds - warm-tinted grays */
-    --bg-primary: hsl(30, 10%, 98%);      /* Warm off-white */
-    --bg-secondary: hsl(30, 8%, 95%);     /* Warm light gray */
-    --bg-elevated: hsl(0, 0%, 100%);      /* Pure white */
-    --bg-subtle: hsl(30, 10%, 96%);       /* Very light warm gray */
+    /* Core palette */
+    --void: #060708;  /* the press table; the rose plate lives here */
+    --bone: #F3F0E8;  /* paper — same white the rose is printed in */
+    --ink:  #100E0B;  /* letterpress ink, warm near-black; only ever on paper */
+    --bone-dim: var(--bone); /* void-side secondary text dims via opacity, not tone */
 
-    /* Text - cool-tinted for contrast */
-    --text-primary: hsl(210, 15%, 10%);   /* Cool near-black */
-    --text-secondary: hsl(210, 12%, 28%); /* Darker for better readability */
-    --text-tertiary: hsl(210, 8%, 48%);   /* Strengthened for visibility */
-    --text-muted: hsl(210, 6%, 62%);      /* Slightly darker for legibility */
+    /* Backgrounds */
+    --bg-primary: var(--void);
+    --bg-secondary: var(--void);
+    --bg-elevated: var(--bone);
+    --bg-subtle: var(--void);
 
-    /* Accents - warmer, sophisticated */
-    --accent-primary: hsl(200, 18%, 32%); /* Warmer slate for harmony */
-    --accent-hover: hsl(200, 22%, 42%);   /* Lighter on hover */
-    --accent-subtle: hsla(200, 18%, 32%, 0.1); /* Slightly more visible */
+    /* On-paper text: ink only */
+    --text-primary: var(--ink);
+    --text-secondary: var(--ink);
+    --text-tertiary: var(--ink);
+    --text-muted: var(--ink);
 
-    /* Borders */
-    --border-subtle: hsl(30, 10%, 88%);   /* Very light border */
-    --border-default: hsl(30, 8%, 75%);   /* Standard border */
-    --border-emphasis: hsl(30, 6%, 60%);  /* Emphasized border */
+    /* Accents: the only "color event" is inversion (ink block, bone text) */
+    --accent-primary: var(--ink);
+    --accent-hover: var(--ink);
+    --accent-subtle: rgba(16, 14, 11, 0.08);
+
+    /* Rules on paper are ink; dashed variants read as pencil/perforation */
+    --border-subtle: var(--ink);
+    --border-default: var(--ink);
+    --border-emphasis: var(--ink);
+    --hairline: var(--ink);
+    --frame-line: var(--bone);
+
+    /* Surfaces: sheets are solid paper, never frosted */
+    --surface-card: var(--bone);
+    --surface-card-strong: var(--bone);
+    --surface-raised: rgba(16, 14, 11, 0.05);
+    --surface-raised-strong: rgba(16, 14, 11, 0.08);
+    --edge-highlight: transparent;
 
     /* Semantic colors */
-    --interactive: var(--accent-primary);
-    --interactive-hover: var(--accent-hover);
+    --interactive: var(--ink);
+    --interactive-hover: var(--ink);
+
+    /* Plate mark: the fine inset rule each discrete sheet carries */
+    --plate-inset: 14px;
 
     /* ========================================
-       SHADOWS (subtle depth)
+       SHADOWS (visible only where a sheet overlaps another sheet)
        ======================================== */
-    --shadow-sm: 0 1px 2px hsla(0, 0%, 0%, 0.04);
-    --shadow-md: 0 4px 8px hsla(0, 0%, 0%, 0.06);
-    --shadow-lg: 0 8px 16px hsla(0, 0%, 0%, 0.08);
-    --shadow-xl: 0 16px 32px hsla(0, 0%, 0%, 0.1);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 4px 24px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.55);
+    --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.65);
+    --shadow-sheet: -18px 0 48px rgba(0, 0, 0, 0.4);
 
     /* ========================================
        TRANSITIONS & ANIMATIONS
-       Generous durations for refined feel
        ======================================== */
     --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
     --transition-base: 250ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -107,18 +126,20 @@
     --ease-out: cubic-bezier(0.4, 0, 0.2, 1);
     --ease-in: cubic-bezier(0.4, 0, 1, 1);
     --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
-    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* Subtle bounce */
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
     /* ========================================
        LAYOUT
+       Paper has square corners; radii are zeroed. --border-radius-full
+       stays round for the chat toggle (a pressman's chop).
        ======================================== */
-    --max-width: 64rem;        /* 1024px - max content width */
-    --max-width-wide: 80rem;   /* 1280px - wider sections */
-    --border-radius-sm: 0.375rem;  /* 6px */
-    --border-radius-md: 0.5rem;    /* 8px */
-    --border-radius-lg: 0.75rem;   /* 12px */
-    --border-radius-xl: 1rem;      /* 16px */
-    --border-radius-full: 9999px;  /* Fully rounded */
+    --max-width: 64rem;
+    --max-width-wide: 80rem;
+    --border-radius-sm: 0;
+    --border-radius-md: 0;
+    --border-radius-lg: 0;
+    --border-radius-xl: 0;
+    --border-radius-full: 9999px;
 
     /* ========================================
        Z-INDEX SCALE

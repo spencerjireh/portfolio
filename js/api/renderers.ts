@@ -12,8 +12,6 @@ import type {
   SkillData,
 } from './types';
 
-const LINK_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>`;
-
 const _escEl = document.createElement('span');
 function esc(s: string): string {
   _escEl.textContent = s;
@@ -90,21 +88,18 @@ function renderExperiences(items: ContentRow<ExperienceData>[]): void {
 
 // ── Skills ──
 
-const TIER_CONFIG: Record<string, { title: string; subtitle: string; markerClass: string }> = {
+const TIER_CONFIG: Record<string, { title: string; subtitle: string }> = {
   primary: {
-    title: 'Primary Stack',
+    title: 'I. Primary Stack',
     subtitle: 'Daily drivers in production',
-    markerClass: 'skill-tier-marker--primary',
   },
   extended: {
-    title: 'Extended Toolkit',
+    title: 'II. Extended Toolkit',
     subtitle: 'Confident proficiency',
-    markerClass: 'skill-tier-marker--extended',
   },
   familiar: {
-    title: 'Familiar With',
+    title: 'III. Familiar With',
     subtitle: 'Project experience',
-    markerClass: 'skill-tier-marker--familiar',
   },
 };
 
@@ -135,10 +130,7 @@ function renderSkills(items: ContentRow<SkillData>[]): void {
         .join('\n');
 
       return `<div class="skill-tier reveal">
-  <h3 class="skill-tier-title">
-    <span class="skill-tier-marker ${cfg.markerClass}"></span>
-    ${cfg.title}
-  </h3>
+  <h3 class="skill-tier-title">${cfg.title}</h3>
   <p class="skill-tier-subtitle">${cfg.subtitle}</p>
   <div class="skill-items">
     ${skillButtons}
@@ -176,7 +168,7 @@ function renderProjects(items: ContentRow<ProjectData>[]): (() => void)[] {
       }
 
       metaHtml += `\n        <div class="project-meta-links">
-          ${data.links.map((l) => `<a href="${escUrl(l.url)}" target="_blank" rel="noopener noreferrer" class="project-link">${safeInline(l.label)} ${LINK_ICON}</a>`).join('\n          ')}
+          ${data.links.map((l) => `<a href="${escUrl(l.url)}" target="_blank" rel="noopener noreferrer" class="project-link">${safeInline(l.label)}</a>`).join('\n          ')}
         </div>`;
 
       if (data.metaNote) {
@@ -213,7 +205,7 @@ function renderProjects(items: ContentRow<ProjectData>[]): (() => void)[] {
     </aside>
     <article class="project-article" data-project-article>
       <header class="project-article-header">
-        <span class="project-num">${esc(data.num)}</span>
+        <span class="project-num">FIG. ${esc(data.num)}</span>
         <h2 class="project-title">${esc(data.title)}</h2>
         <div class="project-tags">
           ${data.tags.map((t) => `<span class="project-tag">${esc(t)}</span>`).join('\n          ')}
@@ -270,7 +262,7 @@ function renderContact(data: ContactData): void {
   if (social) {
     social.innerHTML = [
       `<a href="${escUrl(data.github)}" target="_blank" rel="noopener noreferrer">GitHub</a>`,
-      `<span class="contact-separator">/</span>`,
+      `<span class="contact-separator">&middot;</span>`,
       `<a href="${escUrl(data.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn</a>`,
     ].join('\n');
   }

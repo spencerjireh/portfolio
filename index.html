@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" class="light">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Spencer Jireh Cebrian - Full-stack engineer specializing in backend systems, applied AI/ML, and infrastructure">
+  <meta name="theme-color" content="#060708">
   <title>Spencer Jireh Cebrian - Portfolio</title>
 
   <!-- Favicon -->
@@ -11,10 +12,10 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-  <!-- Google Fonts - Cormorant Garamond (Editorial Serif) & Anonymous Pro (Monospace) -->
+  <!-- Google Fonts - Sorts Mill Goudy (oldstyle text) & Courier Prime (typewriter annotations) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Anonymous+Pro:wght@400;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Sorts+Mill+Goudy:ital@0;1&display=swap" rel="stylesheet">
 
   <!-- Critical CSS for loading screen (inlined to prevent FOUC) -->
   <style>
@@ -35,7 +36,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: hsl(30, 10%, 98%);
+      background: #060708;
       transition: opacity 0.6s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
@@ -51,7 +52,7 @@
       font-weight: 400;
       letter-spacing: 0.15em;
       text-transform: uppercase;
-      color: hsl(210, 8%, 45%);
+      color: rgba(243, 240, 232, 0.7);
       /* Offset letter-spacing on last character for true centering */
       margin-left: 0.15em;
       margin-top: 0.12em;
@@ -71,9 +72,9 @@
       content: '';
       position: absolute;
       inset: 0;
-      border: 1.5px solid hsl(210, 8%, 45%, 0.2);
-      border-top-color: hsl(210, 8%, 45%);
-      border-right-color: hsl(210, 8%, 45%);
+      border: 1.5px solid rgba(243, 240, 232, 0.15);
+      border-top-color: rgba(243, 240, 232, 0.65);
+      border-right-color: rgba(243, 240, 232, 0.65);
       border-radius: 50%;
       animation: loader-spin 1.618s linear infinite;
     }
@@ -92,76 +93,8 @@
       .loader-arc::before {
         animation: none;
         border-top-color: transparent;
-        border-right-color: hsl(210, 8%, 45%);
+        border-right-color: rgba(243, 240, 232, 0.65);
       }
-    }
-
-    /* Mobile Warning Overlay */
-    .mobile-warning {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 2rem;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-                  visibility 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .mobile-warning.is-visible {
-      opacity: 1;
-      visibility: visible;
-    }
-
-    .mobile-warning-content {
-      max-width: 20rem;
-      text-align: center;
-    }
-
-    .mobile-warning-title {
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 1.125rem;
-      font-weight: 400;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: hsl(210, 15%, 10%);
-      margin: 0 0 1rem;
-    }
-
-    .mobile-warning-message {
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 0.875rem;
-      font-weight: 400;
-      line-height: 1.6;
-      color: hsl(210, 8%, 45%);
-      margin: 0 0 1.5rem;
-    }
-
-    .mobile-warning-btn {
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 0.75rem;
-      font-weight: 400;
-      letter-spacing: 0.15em;
-      text-transform: uppercase;
-      color: hsl(210, 15%, 10%);
-      background: transparent;
-      border: 1px solid hsl(210, 8%, 45%);
-      padding: 0.75rem 1.5rem;
-      cursor: pointer;
-      transition: border-color 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-                  color 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .mobile-warning-btn:hover,
-    .mobile-warning-btn:focus {
-      border-color: hsl(210, 15%, 10%);
-      outline: none;
-    }
-
-    .mobile-warning-btn:active {
-      opacity: 0.8;
     }
   </style>
 </head>
@@ -171,26 +104,15 @@
     <div class="loader-arc">
       <span class="loader-text">Loading</span>
     </div>
-
-    <!-- Mobile Warning (hidden by default, shown via JS) -->
-    <div class="mobile-warning" aria-hidden="true">
-      <div class="mobile-warning-content">
-        <h2 class="mobile-warning-title">Best viewed on desktop</h2>
-        <p class="mobile-warning-message">
-          For the best experience, please visit on a laptop or desktop computer.
-        </p>
-        <button class="mobile-warning-btn" type="button">Continue anyway</button>
-      </div>
-    </div>
   </div>
 
   <!-- WebGL Canvas Background -->
   <canvas id="webgl-canvas" class="webgl-canvas"></canvas>
 
-  <!-- Painting Attribution (Desktop only) -->
-  <div class="painting-attribution" data-painting-attribution aria-live="polite">
-    <span class="painting-title" data-painting-title></span>
-    <span class="painting-artist" data-painting-artist></span>
+  <!-- Rose Caption - plate line for the specimen (Desktop only) -->
+  <div class="rose-caption" data-rose-caption>
+    <span class="rose-equation" data-rose-equation>&phi; = &frac12;&pi;&middot;e^(&minus;&theta;/8&pi;)</span>
+    <span class="rose-label" data-rose-label>ROSA &middot; PL. I</span>
   </div>
 
   <!-- Menu Trigger - Glued to Frame Corner -->
@@ -206,7 +128,15 @@
     <a href="#skills" class="dropdown-link">Tech Stack</a>
     <a href="#projects" class="dropdown-link">Projects</a>
     <a href="#contact" class="dropdown-link">Contact</a>
-    <button type="button" class="dropdown-link" data-change-painting>Dream</button>
+  </nav>
+
+  <!-- Printed Index - always-visible desktop nav in the void, top-right -->
+  <nav class="void-index" data-void-index aria-label="Index">
+    <a href="#hero" class="void-index-link" data-region="hero">Home</a>
+    <a href="#experience" class="void-index-link" data-region="experience">Experience</a>
+    <a href="#skills" class="void-index-link" data-region="skills">Tech Stack</a>
+    <a href="#projects" class="void-index-link" data-region="projects">Projects</a>
+    <a href="#contact" class="void-index-link" data-region="contact">Contact</a>
   </nav>
 
   <!-- Hero Section - Left Card -->
@@ -214,6 +144,8 @@
     <div class="section-card">
       <div class="hero-content">
         <div class="hero-identity">
+          <p class="hero-eyebrow name-reveal">The portfolio of</p>
+
           <h1 class="hero-name name-reveal">
             Spencer Jireh <span class="hero-name-last">Cebrian</span>
           </h1>
@@ -238,6 +170,8 @@
           <span class="hero-links-separator">/</span>
           <button type="button" class="hero-email-btn" data-copy-email="spencercebrian123@gmail.com">spencercebrian123@gmail.com</button>
         </div>
+
+        <p class="hero-edition name-reveal name-reveal-delay-3">A/P &middot; No. 1 of 1 &middot; MMXXVI</p>
       </div>
     </div>
   </section>
@@ -249,6 +183,7 @@
   <!-- Experience Section -->
   <section id="experience" class="section-framed section-left">
     <div class="section-card">
+      <p class="heading-eyebrow">Chronology</p>
       <h2 class="section-heading">Experience</h2>
 
       <div class="experience-list">
@@ -321,15 +256,13 @@
   <!-- Skills Section -->
   <section id="skills" class="section-framed section-left">
     <div class="section-card">
+      <p class="heading-eyebrow">Materials</p>
       <h2 class="section-heading">Tech Stack</h2>
 
       <div class="skills-tiered">
         <!-- Primary Stack -->
         <div class="skill-tier reveal">
-          <h3 class="skill-tier-title">
-            <span class="skill-tier-marker skill-tier-marker--primary"></span>
-            Primary Stack
-          </h3>
+          <h3 class="skill-tier-title">I. Primary Stack</h3>
           <p class="skill-tier-subtitle">Daily drivers in production</p>
           <div class="skill-items">
             <button class="skill-item" data-skill>
@@ -361,10 +294,7 @@
 
         <!-- Extended Toolkit -->
         <div class="skill-tier reveal">
-          <h3 class="skill-tier-title">
-            <span class="skill-tier-marker skill-tier-marker--extended"></span>
-            Extended Toolkit
-          </h3>
+          <h3 class="skill-tier-title">II. Extended Toolkit</h3>
           <p class="skill-tier-subtitle">Confident proficiency</p>
           <div class="skill-items">
             <button class="skill-item" data-skill>
@@ -396,10 +326,7 @@
 
         <!-- Familiar With -->
         <div class="skill-tier reveal">
-          <h3 class="skill-tier-title">
-            <span class="skill-tier-marker skill-tier-marker--familiar"></span>
-            Familiar With
-          </h3>
+          <h3 class="skill-tier-title">III. Familiar With</h3>
           <p class="skill-tier-subtitle">Project experience</p>
           <div class="skill-items">
             <button class="skill-item" data-skill>
@@ -435,6 +362,7 @@
   <!-- Projects heading anchor (actual project sections injected dynamically by renderers.ts) -->
   <section id="projects" class="section-framed section-left section-projects-heading">
     <div class="section-card">
+      <p class="heading-eyebrow">Impressions</p>
       <h2 class="section-heading">Projects</h2>
       <p class="projects-lede">Selected work spanning full-stack development, machine learning, and research.</p>
     </div>
@@ -470,12 +398,7 @@
           </div>
         </div>
         <footer class="panel-footer">
-          <a class="panel-link" data-panel-link target="_blank" rel="noopener noreferrer">
-            Visit Company
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/>
-            </svg>
-          </a>
+          <a class="panel-link" data-panel-link target="_blank" rel="noopener noreferrer">Visit Company</a>
         </footer>
       </div>
 
@@ -512,6 +435,7 @@
     <div class="section-card">
       <div class="contact-band reveal">
         <div class="contact-band-left">
+          <p class="contact-colophon-label">Colophon</p>
           <h2 class="contact-band-title">Let's Connect</h2>
           <p class="contact-band-subtitle">Available for opportunities</p>
         </div>
@@ -519,7 +443,7 @@
           <a href="mailto:spencercebrian123@gmail.com" class="contact-band-link">spencercebrian123@gmail.com</a>
           <div class="contact-band-social">
             <a href="https://github.com/spencerjireh" target="_blank" rel="noopener noreferrer">GitHub</a>
-            <span class="contact-separator">/</span>
+            <span class="contact-separator">&middot;</span>
             <a href="https://www.linkedin.com/in/spencerjireh" target="_blank" rel="noopener noreferrer">LinkedIn</a>
           </div>
         </div>

@@ -1,9 +1,11 @@
 /* Layout System */
-/* Framed Asymmetric Layout */
+/* Printed Proofs: solid bone sheets laid on the dark press table.
+   The table has no frame — sheets carry their own edges. */
 
 @layer layout {
   /* ========================================
-     FRAME SIZE TOKENS
+     TABLE MARGIN TOKENS
+     (gap between a sheet and the viewport edge)
      ======================================== */
   :root {
     --frame-size: 12px;
@@ -21,9 +23,9 @@
 
   @media (min-width: 1024px) {
     :root {
-      --frame-size: 20px;
-      --frame-size-x: 20px;
-      --frame-size-y: 20px;
+      --frame-size: 24px;
+      --frame-size-x: 24px;
+      --frame-size-y: 24px;
     }
   }
 
@@ -32,10 +34,6 @@
      ======================================== */
   html {
     scroll-behavior: smooth;
-  }
-
-  body {
-    /* No body padding - each section handles its own frame */
   }
 
   /* ========================================
@@ -47,7 +45,7 @@
   .section-framed {
     position: relative;
     display: flex;
-    align-items: stretch; /* Cards fill full height */
+    align-items: stretch; /* Sheets fill full height */
     padding: var(--frame-size-y) var(--frame-size-x);
   }
 
@@ -58,84 +56,57 @@
   }
 
   @media (max-width: 639px) {
-    /* Add spacing between sections on mobile (exclude projects zone which flows together) */
+    /* Void gap between sheets on mobile (projects zone flows together) */
     .section-framed:not(.section-contact):not(.section-projects-heading):not(.section-project) {
       margin-block-end: var(--space-6);
     }
 
-    /* Gap before contact section */
     .section-contact {
       margin-block-start: var(--space-6);
     }
   }
 
-  /* Mobile: per-section frames still draw (keeps mobile untouched) */
-  @media (max-width: 1023px) {
-    .section-framed::before {
-      content: '';
-      position: absolute;
-      inset: var(--frame-size-y) var(--frame-size-x);
-      border: 1px solid hsla(30, 12%, 65%, 0.55);
-      pointer-events: none;
-      z-index: 1;
-    }
-  }
-
-  @media (min-width: 640px) and (max-width: 1023px) {
-    .section-framed::before {
-      inset: var(--frame-size);
-    }
-  }
-
-  /* Desktop: one fixed viewport-edge frame for the whole page.
-     Sits above content (pointer-events: none) and below menu/panels. */
-  @media (min-width: 1024px) {
-    body::before {
-      content: '';
-      position: fixed;
-      inset: var(--frame-size);
-      border: 1px solid hsla(30, 12%, 65%, 0.55);
-      pointer-events: none;
-      z-index: 10;
-    }
-  }
-
-  /* Left aligned card */
+  /* Left aligned sheet */
   .section-framed.section-left {
     justify-content: flex-start;
   }
 
-  /* Right aligned card */
+  /* Right aligned sheet */
   .section-framed.section-right {
     justify-content: flex-end;
   }
 
-  /* Full width card */
+  /* Full width sheet */
   .section-framed.section-full {
     justify-content: stretch;
   }
 
   /* ========================================
-     SECTION CARDS - Fill to Frame Edges
+     SECTION SHEETS - Solid paper on the table
      ======================================== */
   .section-card {
-    background: hsla(30, 10%, 98%, 0.88);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid hsla(30, 10%, 80%, 0.6);
-    box-shadow:
-      inset 0 1px 0 hsla(0, 0%, 100%, 0.5),
-      0 4px 24px hsla(30, 10%, 20%, 0.06);
-    padding: var(--space-5) var(--space-4); /* Mobile: 40px vertical, 24px horizontal */
+    position: relative;
+    background: var(--bone);
+    color: var(--ink);
+    border: none;
+    box-shadow: none;
+    padding: var(--space-5) var(--space-4);
     width: 100%;
-    /* Align to frame edges */
     margin: 0;
-    /* Flex column for header + scrollable content */
     display: flex;
     flex-direction: column;
     justify-content: center;
-    /* Mobile: no height constraint */
     max-height: none;
+  }
+
+  /* Plate mark: the fine inset rule on discrete sheets */
+  .section-hero .section-card::before,
+  .section-contact .section-card::before {
+    content: '';
+    position: absolute;
+    inset: var(--plate-inset);
+    border: 1px solid var(--ink);
+    pointer-events: none;
   }
 
   @media (min-width: 640px) {
@@ -144,57 +115,44 @@
     }
   }
 
-  /* Desktop: Cards fill their side up to the frame */
-  /* Inverted golden ratio: 38.2% card, 61.8% negative space */
   @media (min-width: 1024px) {
     .section-card {
       padding: var(--space-6) var(--space-5);
     }
 
-    /* Full width: touches both edges (used by contact footer) */
+    /* Full width: colophon strip spans the table */
     .section-full .section-card {
       width: 100%;
-      border-left: none;
-      border-right: none;
-      border-radius: 0;
     }
   }
 
-  /* Large screens: increase padding */
   @media (min-width: 1280px) {
     .section-card {
       padding: var(--space-6);
     }
   }
 
-  /* Varying opacity per section type for depth progression */
-  .section-hero .section-card {
-    background: hsla(30, 10%, 98%, 0.88);
-  }
-
-  .section-contact .section-card {
-    background: hsla(30, 10%, 98%, 0.82);
-  }
-
-  /* Section heading stays fixed at top of card */
+  /* Section heading stays fixed at top of sheet */
   .section-heading {
     flex-shrink: 0;
   }
 
-  /* Content containers flow naturally — cards grow to content */
+  /* Content containers flow naturally — sheets grow to content */
   .experience-list,
   .skills-tiered,
   .projects-compact {
     flex: 1;
   }
 
-  /* Non-hero/contact cards align content to top */
+  /* Non-hero/contact sheets align content to top */
   .section-framed:not(.section-hero):not(.section-contact) .section-card {
     justify-content: flex-start;
   }
 
   /* ========================================
-     HERO SECTION - Full viewport height
+     HERO SECTION - the title leaf
+     A full-height sheet; the next sheet peeks
+     below it to signal "scroll".
      ======================================== */
   .section-hero {
     min-height: 100vh;
@@ -211,37 +169,22 @@
 
   @media (min-width: 1024px) {
     .section-hero {
-      align-items: flex-end; /* Card anchored to bottom */
-      /* Shrink the section so ~32px of the column plate peeks into view,
-         visually connecting the hero card to the main column and signalling
-         "scroll down". Small enough that the hero card only moves up slightly. */
-      min-height: calc(100vh - 32px);
-      min-height: calc(100dvh - 32px);
-      /* Remove bottom padding so the hero card's bottom edge meets the
-         column plate's top edge with no gap. */
-      padding-bottom: 0;
+      /* Shrink so a strip of the column sheet peeks into view below */
+      min-height: calc(100vh - 40px);
+      min-height: calc(100dvh - 40px);
     }
 
     .section-hero .section-card {
       width: calc(var(--column-ratio) * 100%);
       padding-block: var(--space-8);
-      /* Card's left and bottom edges meet the column plate (same color
-         + same x position) so the two form one continuous frosted surface.
-         Top and right are the card's own visible edges. */
-      border-left: none;
-      border-bottom: none;
-      border-top-left-radius: 0;
-      border-bottom-left-radius: 0;
-      border-bottom-right-radius: 0;
     }
   }
 
   /* ========================================
-     COLUMN WRAPPER (desktop only)
-     A 38.2%-wide frosted plate anchored to the
-     LEFT inside edge of the outer viewport frame.
-     The outer frame (body::before) handles all
-     visible borders; the plate itself is borderless.
+     COLUMN SHEET (desktop only)
+     A 38.2%-wide continuous bone sheet holding
+     experience, skills, and projects — the text
+     block of the folio. Separate leaf from hero.
      ======================================== */
   .column-wrap {
     display: block;
@@ -250,48 +193,32 @@
   @media (min-width: 1024px) {
     .column-wrap {
       position: relative;
-      /* Anchor flush against the outer frame's inside-left edge */
       margin-left: var(--frame-size);
-      /* Matches the hero card width exactly — single source of truth in --column-ratio */
+      /* Matches the hero sheet width exactly — single source of truth in --column-ratio */
       width: calc((100% - 2 * var(--frame-size)) * var(--column-ratio));
-      background: hsla(30, 10%, 98%, 0.88);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      /* Right border marks the plate's visible edge; left edge meets the frame */
-      border-right: 1px solid hsla(30, 10%, 80%, 0.6);
-      /* No inset top highlight — it would draw a 1px white line at the
-         seam where the hero card meets the plate. No drop shadow either. */
+      background: var(--bone);
+      color: var(--ink);
     }
 
-    /* Column sections inside the wrapper: transparent, borderless, no
-       per-section plate. Card padding still applies for internal spacing. */
+    /* Column sections inside the sheet: transparent, borderless. */
     .column-wrap .section-framed {
       padding: 0;
       min-height: auto;
     }
 
-    .column-wrap .section-framed::before {
-      display: none;
-    }
-
     .column-wrap .section-card {
       width: 100%;
       background: transparent;
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
       border: none;
       box-shadow: none;
-      border-radius: 0;
       padding: var(--space-8) var(--space-6);
     }
   }
 
   /* ========================================
-     CONTACT SECTION
-     Desktop: takes its own 100vh with the footer
-     band pinned to the bottom. Creates breathing
-     room so the column plate is fully scrolled off
-     before contact comes into view.
+     CONTACT SECTION - the colophon strip
+     Desktop: takes its own 100vh with the sheet
+     pinned to the bottom of the table.
      Mobile: natural flow.
      ======================================== */
   .section-contact .section-card {
@@ -320,17 +247,12 @@
     .section-contact {
       min-height: 100vh;
       min-height: 100dvh;
-      align-items: flex-end; /* Pin footer band to the bottom of the section */
+      align-items: flex-end; /* Pin the colophon sheet to the bottom */
     }
 
     .section-contact .section-card {
       width: 100%;
       padding-block: var(--space-8);
-      /* Touches the outer frame on left/right/bottom */
-      border-left: none;
-      border-right: none;
-      border-bottom: none;
-      border-radius: 0;
     }
   }
 

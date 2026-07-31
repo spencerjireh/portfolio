@@ -25,9 +25,9 @@ export default defineConfig({
           'webgl': [
             '/js/webgl/three-manager.ts',
             '/js/webgl/scene-controller.ts',
-            '/js/webgl/shaders/procedural-gradient.ts',
-            '/js/webgl/shaders/kuwahara.ts',
-            '/js/webgl/shaders/watercolor-enhance.ts'
+            '/js/webgl/shaders/rose.ts',
+            '/js/webgl/shaders/dither.ts',
+            '/js/webgl/shaders/displacement.ts'
           ]
         },
         assetFileNames: (assetInfo) => {

@@ -1,15 +1,8 @@
-import type { SceneController } from '../webgl/scene-controller';
-
-interface NavigationDeps {
-  sceneController: SceneController | null;
-  isMobile: boolean;
-}
-
-export function initNavigation(deps: NavigationDeps): () => void {
+export function initNavigation(): () => void {
   const menuTrigger = document.querySelector<HTMLButtonElement>('[data-menu-trigger]');
   const dropdownMenu = document.querySelector<HTMLElement>('[data-dropdown-menu]');
   const dropdownLinks = dropdownMenu?.querySelectorAll<HTMLAnchorElement>('.dropdown-link');
-  const changePaintingBtn = document.querySelector<HTMLButtonElement>('[data-change-painting]');
+  const indexLinks = document.querySelectorAll<HTMLElement>('[data-void-index] .void-index-link[data-region]');
 
   if (!menuTrigger || !dropdownMenu) return () => {};
 
@@ -42,7 +35,6 @@ export function initNavigation(deps: NavigationDeps): () => void {
   );
 
   dropdownLinks?.forEach((link) => {
-    if (link.hasAttribute('data-change-painting')) return;
     link.addEventListener(
       'click',
       () => {
@@ -52,12 +44,14 @@ export function initNavigation(deps: NavigationDeps): () => void {
     );
   });
 
-  changePaintingBtn?.addEventListener(
-    'click',
-    () => {
-      if (!deps.sceneController || deps.isMobile) return;
-      if (deps.sceneController.isWashTransitioning) return;
-      deps.sceneController.triggerNextPainting();
+  // Printed index: mark the section the viewport is in (regions from section-observer)
+  window.addEventListener(
+    'sectionchange',
+    (e: Event) => {
+      const region = (e as CustomEvent<{ region: string }>).detail.region;
+      indexLinks.forEach((link) => {
+        link.classList.toggle('is-active', link.dataset.region === region);
+      });
     },
     { signal: ac.signal },
   );

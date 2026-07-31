@@ -1,18 +1,58 @@
 /**
  * Scene Controller
- * Manages section transitions, mouse tracking, and color updates
- * Mouse position controls Kuwahara filter reveal
+ * Drives the single rose: load trace, ambient rotation, scroll spin-up.
+ * The bloom never changes shape after the trace -- scroll's only job is
+ * boosting the rotation.
  */
 
-import { PAINTINGS, type ThreeManager } from './three-manager';
+import { type RoseParams, SCROLL } from './rose-params';
+import type { ThreeManager } from './three-manager';
 
 interface MousePos {
   x: number;
   y: number;
 }
 
+interface SceneControllerOptions {
+  /** Reduced motion: render a single settled frame, no trace, no rotation */
+  staticMode?: boolean;
+}
+
+type TraceState = 'tracing' | 'settled';
+
+export type RoseChangeSource = 'init';
+
+export interface RoseChangeDetail {
+  params: RoseParams;
+  source: RoseChangeSource;
+  isTracing: boolean;
+}
+
+const TRACE_IN_DURATION = 2.6; // load trace, seconds (17π is a long journey)
+// One revolution every ~4 minutes: ambient drift you sense rather than
+// watch; scroll boost stays the one kinetic moment
+const ROTATION_SPEED = 0.025; // rad/s
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
 export class SceneController {
   threeManager: ThreeManager;
+  staticMode: boolean;
+
+  // Trace state machine (load trace only; the rose never retraces)
+  private state: TraceState = 'tracing';
+  private stateStart: number = 0;
+  private rotation: number = 0;
+
+  // Scroll -> rotation boost (decays back to 1). On mobile, where the base
+  // rotation is 0, scroll is the only thing that turns the rose.
+  private rotationBoost: number = 1;
+  private lastScrollY: number = 0;
+  private lastScrollTime: number = 0;
+
+  // Mouse state (retained for the cursor-shimmer stretch)
   mousePos: MousePos;
   targetMousePos: MousePos;
   prevMousePos: MousePos;
@@ -20,20 +60,10 @@ export class SceneController {
   isMouseActive: boolean;
   moveIntensity: number;
   targetMoveIntensity: number;
+
   isAnimating: boolean;
-  lastFrameTime: number;
   startTime: number;
-
-  // Idle state - using setInterval for reliable cross-tab timing
-  idleTimeout: number = 15000; // 15s
-  lastActivityTime: number = Date.now();
-  isIdle: boolean = false;
-  idleStartTime: number = 0;
-  idleCheckInterval: number | null = null;
-
-  // Painting cycle
-  currentPaintingIndex: number = 0;
-  totalPaintings: number = PAINTINGS.length;
+  private lastFrameTime: number = 0;
 
   // Mouse event handler references for cleanup
   private mouseMoveHandler: ((e: MouseEvent) => void) | null = null;
@@ -45,14 +75,9 @@ export class SceneController {
   private visibilityHandler: (() => void) | null = null;
   private wasAnimatingBeforeHidden: boolean = false;
 
-  // Wash transition
-  isWashTransitioning: boolean = false;
-  washProgress: number = 0;
-  washStartTime: number = 0;
-  washDuration: number = 6000; // 6s watercolor wash
-
-  constructor(threeManager: ThreeManager) {
+  constructor(threeManager: ThreeManager, options: SceneControllerOptions = {}) {
     this.threeManager = threeManager;
+    this.staticMode = options.staticMode ?? false;
 
     this.mousePos = { x: 0.5, y: 0.5 };
     this.targetMousePos = { x: 0.5, y: 0.5 };
@@ -63,34 +88,23 @@ export class SceneController {
     this.targetMoveIntensity = 0;
 
     this.isAnimating = false;
-    this.lastFrameTime = Date.now();
     this.startTime = Date.now();
 
-    // Set up event listeners
     this.setupMouseTracking();
-    this.setupIdleDetection();
+    this.setupScrollTracking();
     this.setupVisibilityHandling();
   }
 
   /**
-   * Set up mouse tracking (controls Kuwahara reveal)
+   * Set up mouse tracking (cursor-shimmer stretch)
    */
   setupMouseTracking(): void {
-    if (this.threeManager.isMobile) return;
-
-    const onActivity = (): void => {
-      this.lastActivityTime = Date.now();
-      if (this.isIdle) {
-        this.exitIdleState();
-      }
-    };
+    if (this.threeManager.isMobile || this.staticMode) return;
 
     this.mouseMoveHandler = (e: MouseEvent): void => {
-      if (this.threeManager.isMobile) return;
       this.targetMousePos.x = e.clientX / window.innerWidth;
       this.targetMousePos.y = 1.0 - e.clientY / window.innerHeight;
       this.isMouseActive = true;
-      onActivity();
     };
 
     this.mouseEnterHandler = () => {
@@ -106,54 +120,42 @@ export class SceneController {
   }
 
   /**
-   * Set up idle detection using setInterval
-   * Runs even when tab is hidden - reliable cross-tab timing
+   * Scroll feeds the rotation boost. Velocity is peak-held on the event and
+   * decays in update().
    */
-  setupIdleDetection(): void {
-    if (this.threeManager.isMobile) return;
+  setupScrollTracking(): void {
+    if (this.staticMode) return;
 
-    // Scroll counts as activity: keep the painting stable while reading.
+    this.lastScrollY = window.scrollY;
+    this.lastScrollTime = Date.now();
+
     this.scrollHandler = (): void => {
-      this.lastActivityTime = Date.now();
-      if (this.isIdle) this.exitIdleState();
+      const now = Date.now();
+      const dt = Math.max((now - this.lastScrollTime) / 1000, 1 / 240);
+      const velocity = Math.abs(window.scrollY - this.lastScrollY) / dt; // px/s
+      this.lastScrollY = window.scrollY;
+      this.lastScrollTime = now;
+
+      const targetBoost = Math.min(SCROLL.BOOST_MAX, 1 + velocity * SCROLL.ROT_GAIN);
+      this.rotationBoost = Math.max(this.rotationBoost, targetBoost);
+
+      // Mobile demand rendering: the spin-up needs frames
+      if (this.threeManager.isMobile) this.wake();
     };
     window.addEventListener('scroll', this.scrollHandler, { passive: true });
-
-    // Check idle state every 500ms - works even when tab is hidden
-    this.idleCheckInterval = window.setInterval(() => {
-      const now = Date.now();
-      const timeSinceActivity = now - this.lastActivityTime;
-
-      // Enter idle state after timeout
-      if (timeSinceActivity > this.idleTimeout && !this.isIdle) {
-        this.isIdle = true;
-        this.idleStartTime = now;
-      }
-
-      // Trigger next painting after another timeout period of idle
-      if (this.isIdle && !this.isWashTransitioning) {
-        const idleDuration = now - this.idleStartTime;
-        if (idleDuration > this.idleTimeout) {
-          this.triggerNextPainting();
-        }
-      }
-    }, 500);
   }
 
   /**
    * Set up visibility change handling for background tab optimization
-   * Pauses animation when tab is hidden to save CPU/battery
    */
   setupVisibilityHandling(): void {
     this.visibilityHandler = () => {
       if (document.hidden) {
-        // Tab hidden - pause animation
         this.wasAnimatingBeforeHidden = this.isAnimating;
         if (this.isAnimating) {
           this.stop();
         }
       } else {
-        // Tab visible - resume if was running
         if (this.wasAnimatingBeforeHidden && !this.isAnimating) {
           this.start();
         }
@@ -163,96 +165,19 @@ export class SceneController {
     document.addEventListener('visibilitychange', this.visibilityHandler);
   }
 
-  /**
-   * Exit idle state - called on mouse activity
-   */
-  exitIdleState(): void {
-    this.isIdle = false;
-    this.lastActivityTime = Date.now();
+  /** Public snapshot for UI modules that init after events already fired */
+  get isSettled(): boolean {
+    return this.state === 'settled';
   }
 
-  /**
-   * Trigger transition to next painting
-   */
-  triggerNextPainting(): void {
-    if (this.isWashTransitioning) return;
+  get currentRose(): RoseParams {
+    return this.threeManager.getRoseParams();
+  }
 
-    // Clear displacement buffer to prevent misalignment with new image
-    this.threeManager.clearDisplacementBuffer();
-
-    // Prepare next painting texture
-    const nextIndex = (this.currentPaintingIndex + 1) % this.totalPaintings;
-    this.threeManager.prepareNextPainting(nextIndex);
-
-    // Randomize wash direction
-    this.threeManager.randomizeWashAngle();
-
-    this.isWashTransitioning = true;
-    this.washProgress = 0;
-    this.washStartTime = Date.now();
-    this.currentPaintingIndex = nextIndex;
-
-    // Broadcast transition state for UI feedback
-    document.body.classList.add('is-painting-transitioning');
-
-    // Dispatch painting change event with metadata
-    const painting = PAINTINGS[nextIndex];
+  private dispatchRoseChange(params: RoseParams, source: RoseChangeSource, isTracing: boolean): void {
     window.dispatchEvent(
-      new CustomEvent('paintingchange', {
-        detail: {
-          index: nextIndex,
-          title: painting.title,
-          artist: painting.artist,
-          year: painting.year,
-          isTransitioning: true,
-        },
-      }),
-    );
-
-    // Reset idle timer for next cycle
-    this.idleStartTime = Date.now();
-  }
-
-  /**
-   * Update wash transition animation
-   */
-  updateWashTransition(now: number): void {
-    const elapsed = now - this.washStartTime;
-    this.washProgress = Math.min(elapsed / this.washDuration, 1);
-
-    // Update shader
-    this.threeManager.updateWashProgress(this.washProgress);
-
-    if (this.washProgress >= 1) {
-      this.completeWashTransition();
-    }
-  }
-
-  /**
-   * Complete wash transition
-   */
-  completeWashTransition(): void {
-    this.isWashTransitioning = false;
-    this.washProgress = 0;
-
-    // Swap textures in ThreeManager
-    this.threeManager.completePaintingTransition(this.currentPaintingIndex);
-    this.threeManager.updateWashProgress(0);
-
-    // Broadcast transition state for UI feedback
-    document.body.classList.remove('is-painting-transitioning');
-
-    // Dispatch painting change complete event
-    const painting = PAINTINGS[this.currentPaintingIndex];
-    window.dispatchEvent(
-      new CustomEvent('paintingchange', {
-        detail: {
-          index: this.currentPaintingIndex,
-          title: painting.title,
-          artist: painting.artist,
-          year: painting.year,
-          isTransitioning: false,
-        },
+      new CustomEvent<RoseChangeDetail>('rosechange', {
+        detail: { params, source, isTracing },
       }),
     );
   }
@@ -264,75 +189,107 @@ export class SceneController {
     return start + (end - start) * t;
   }
 
+  private applyProgress(p: number): void {
+    this.threeManager.setTraceProgress(p);
+  }
+
   /**
    * Update loop
    */
   update(): void {
     const now = Date.now();
+    const dt = Math.min((now - this.lastFrameTime) / 1000, 0.1);
     this.lastFrameTime = now;
+    const elapsed = (now - this.stateStart) / 1000;
 
-    // Smooth mouse following
+    switch (this.state) {
+      case 'tracing': {
+        const t = Math.min(elapsed / TRACE_IN_DURATION, 1);
+        this.applyProgress(easeInOutCubic(t));
+        if (t >= 1) {
+          this.state = 'settled';
+          this.dispatchRoseChange(this.threeManager.getRoseParams(), 'init', false);
+        }
+        break;
+      }
+      case 'settled': {
+        // Boost decays back toward 1; on mobile the base term is zero so
+        // scroll is the only rotation source
+        this.rotationBoost = 1 + (this.rotationBoost - 1) * Math.exp(-dt / SCROLL.DECAY_TAU_S);
+        const rate = this.threeManager.isMobile ? this.rotationBoost - 1 : this.rotationBoost;
+        this.rotation += dt * ROTATION_SPEED * rate;
+        break;
+      }
+    }
+
+    this.threeManager.setRotation(this.rotation);
+    // Desktop only: the mobile loop sleeps when the scene is at rest, and a
+    // pose that never stops moving would keep it awake forever
+    if (!this.threeManager.isMobile) {
+      this.threeManager.setPrecession((now - this.startTime) / 1000);
+    }
+
+    // Mouse smoothing (cursor-shimmer stretch)
     this.mousePos.x = this.lerp(this.mousePos.x, this.targetMousePos.x, this.mouseLerp);
     this.mousePos.y = this.lerp(this.mousePos.y, this.targetMousePos.y, this.mouseLerp);
 
-    // Calculate mouse movement speed
     const dx = this.mousePos.x - this.prevMousePos.x;
     const dy = this.mousePos.y - this.prevMousePos.y;
     const moveSpeed = Math.sqrt(dx * dx + dy * dy);
-
-    // Update target intensity based on movement
     this.targetMoveIntensity = Math.min(moveSpeed * 50, 1.0);
 
-    // Smooth the intensity (fast ramp up, slow decay)
     if (this.targetMoveIntensity > this.moveIntensity) {
       this.moveIntensity = this.lerp(this.moveIntensity, this.targetMoveIntensity, 0.3);
     } else {
       this.moveIntensity = this.lerp(this.moveIntensity, this.targetMoveIntensity, 0.05);
     }
 
-    // Store previous position for next frame
     this.prevMousePos.x = this.mousePos.x;
     this.prevMousePos.y = this.mousePos.y;
 
-    // Update wash transition animation (desktop only)
-    if (!this.threeManager.isMobile && this.isWashTransitioning) {
-      this.updateWashTransition(now);
-    }
-
-    // Update ThreeManager uniforms
-    const elapsed = (now - this.startTime) / 1000;
-    this.threeManager.updateTime(elapsed);
-    this.threeManager.updateMouse(this.mousePos.x, this.mousePos.y);
-
-    // Update displacement with mouse position and movement intensity
+    this.threeManager.updateTime((now - this.startTime) / 1000);
     this.threeManager.updateDisplacement(this.mousePos.x, this.mousePos.y, this.isMouseActive, this.moveIntensity);
 
-    // Render
     this.threeManager.render();
+
+    // Mobile demand rendering: sleep only after the frame above has landed,
+    // and only when the scene is at rest
+    if (this.threeManager.isMobile && this.state === 'settled' && this.rotationBoost - 1 < 0.02) {
+      this.stop();
+    }
   }
 
   /**
-   * Start animation loop
+   * Ensure the loop is running (after a mobile demand-render stop)
+   */
+  private wake(): void {
+    if (!this.isAnimating && !document.hidden) {
+      this.start();
+    }
+  }
+
+  /**
+   * Start animation loop (or render the single static frame)
    */
   start(): void {
+    if (this.staticMode) {
+      this.state = 'settled';
+      this.applyProgress(1);
+      this.threeManager.setRotation(0);
+      this.threeManager.render();
+      this.dispatchRoseChange(this.threeManager.getRoseParams(), 'init', false);
+      return;
+    }
+
     if (this.isAnimating) return;
 
     this.isAnimating = true;
     this.lastFrameTime = Date.now();
-
-    // Dispatch initial painting info
-    const painting = PAINTINGS[this.currentPaintingIndex];
-    window.dispatchEvent(
-      new CustomEvent('paintingchange', {
-        detail: {
-          index: this.currentPaintingIndex,
-          title: painting.title,
-          artist: painting.artist,
-          year: painting.year,
-          isTransitioning: false,
-        },
-      }),
-    );
+    if (this.state === 'tracing' && this.stateStart === 0) {
+      this.stateStart = Date.now();
+      this.applyProgress(0);
+      this.dispatchRoseChange(this.threeManager.getRoseParams(), 'init', true);
+    }
 
     const animate = (): void => {
       if (!this.isAnimating) return;
@@ -357,11 +314,6 @@ export class SceneController {
   dispose(): void {
     this.stop();
 
-    if (this.idleCheckInterval) {
-      clearInterval(this.idleCheckInterval);
-    }
-
-    // Remove mouse listeners
     if (this.mouseMoveHandler) {
       window.removeEventListener('mousemove', this.mouseMoveHandler);
     }
@@ -371,14 +323,12 @@ export class SceneController {
     if (this.mouseLeaveHandler) {
       document.removeEventListener('mouseleave', this.mouseLeaveHandler);
     }
-
     if (this.scrollHandler) {
       window.removeEventListener('scroll', this.scrollHandler);
     }
-
-    // Remove visibility listener
     if (this.visibilityHandler) {
       document.removeEventListener('visibilitychange', this.visibilityHandler);
     }
   }
 }
+

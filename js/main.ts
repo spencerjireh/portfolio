@@ -1,6 +1,6 @@
 /**
  * Main Entry Point
- * Initializes all systems: WebGL watercolor effect, navigation, and animations
+ * Initializes all systems: dithered rose WebGL scene, navigation, and animations
  */
 
 import '../css/main.css';
@@ -12,8 +12,9 @@ import { initChatWidget } from './ui/chat-widget';
 import { initCopyEmail } from './ui/copy-email';
 import { initDetailPanel } from './ui/detail-panel';
 import { initNavigation } from './ui/navigation';
-import { initPaintingAttribution } from './ui/painting-attribution';
 import { initRevealAnimations } from './ui/reveal-animations';
+import { initRoseCaption } from './ui/rose-caption';
+import { initSectionObserver } from './ui/section-observer';
 import { initSkillsInteraction } from './ui/skills-interaction';
 import { initSmoothScroll } from './ui/smooth-scroll';
 import { detectMobile } from './utils';
@@ -47,16 +48,10 @@ class Portfolio {
     const isMobile = detectMobile();
     const loadingManager = new LoadingManager();
 
+    // Reduced motion: static mode renders one settled rose frame -- no trace,
+    // no rotation
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (!prefersReducedMotion) {
-      this.initWebGL(isMobile);
-    } else {
-      const canvas = document.getElementById('webgl-canvas');
-      if (canvas) {
-        canvas.style.display = 'none';
-      }
-    }
+    this.initWebGL(isMobile, prefersReducedMotion);
 
     const contentReady = contentPromise.then((bundle) => {
       try {
@@ -72,21 +67,15 @@ class Portfolio {
     await loadingManager.waitForAssets(this.threeManager, contentReady);
     loadingManager.reveal();
 
-    this.threeManager?.loadRemainingPaintings();
-
-    // Init UI modules -- collect dispose functions
-    const navDispose = initNavigation({
-      sceneController: this.sceneController,
-      isMobile: this.threeManager?.isMobile ?? isMobile,
-    });
+    // Init UI modules -- collect dispose functions.
+    // section-observer must init after content render (injected project sections).
+    const navDispose = initNavigation();
     const revealDispose = initRevealAnimations();
     const scrollDispose = initSmoothScroll();
     const expDispose = initDetailPanel();
     const skillsDispose = initSkillsInteraction();
-    const attrDispose = initPaintingAttribution({
-      sceneController: this.sceneController,
-      isMobile,
-    });
+    const sectionDispose = initSectionObserver();
+    const captionDispose = initRoseCaption({ sceneController: this.sceneController });
     const emailDispose = initCopyEmail();
     const chatDispose = initChatWidget();
 
@@ -96,13 +85,14 @@ class Portfolio {
       scrollDispose,
       expDispose,
       skillsDispose,
-      attrDispose,
+      sectionDispose,
+      captionDispose,
       emailDispose,
       chatDispose,
     );
   }
 
-  initWebGL(isMobile: boolean): void {
+  initWebGL(isMobile: boolean, staticMode: boolean): void {
     const canvas = document.getElementById('webgl-canvas') as HTMLCanvasElement | null;
     if (!canvas) {
       console.warn('WebGL canvas not found');
@@ -121,14 +111,7 @@ class Portfolio {
         return;
       }
 
-      if (this.threeManager.webglVersion === 2) {
-        console.log('Using WebGL 2.0 with Three.js watercolor effect');
-      } else if (this.threeManager.webglVersion === 1) {
-        console.log('Using WebGL 1.0 with Three.js watercolor effect');
-      }
-      console.log('Mobile mode:', this.threeManager.isMobile);
-
-      this.sceneController = new SceneController(this.threeManager);
+      this.sceneController = new SceneController(this.threeManager, { staticMode });
       this.sceneController.start();
     } catch (error) {
       console.error('Failed to initialize WebGL:', error);

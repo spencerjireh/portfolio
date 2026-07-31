@@ -40,12 +40,18 @@
   /* Set core body defaults */
   body {
     line-height: var(--leading-normal, 1.5);
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-serif, serif);
     font-size: var(--text-base, 1rem);
     color: var(--text-primary);
     background-color: var(--bg-primary);
     transition: background-color 300ms var(--ease-out),
                 color 300ms var(--ease-out);
+  }
+
+  /* Text selection inverts, like a print negative */
+  ::selection {
+    background: var(--ink);
+    color: var(--bone);
   }
 
   /* Remove list styles */

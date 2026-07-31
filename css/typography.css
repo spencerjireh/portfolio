@@ -12,9 +12,9 @@
   h5,
   h6 {
     font-family: var(--font-display);
-    font-weight: 500;
+    font-weight: 400; /* Sorts Mill Goudy ships regular + italic only */
     line-height: var(--leading-tight);
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
   }
 
   h1 {

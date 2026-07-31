@@ -17,9 +17,7 @@ export function initDetailPanel(): () => void {
   const panelCompany = panel.querySelector<HTMLElement>('[data-panel-company]');
   const panelDuration = panel.querySelector<HTMLElement>('[data-panel-duration]');
   const panelDescription = panel.querySelector<HTMLElement>('[data-panel-description]');
-  const panelResponsibilities = panel.querySelector<HTMLUListElement>(
-    '[data-panel-responsibilities]',
-  );
+  const panelResponsibilities = panel.querySelector<HTMLUListElement>('[data-panel-responsibilities]');
   const panelTech = panel.querySelector<HTMLElement>('[data-panel-tech]');
   const panelLink = panel.querySelector<HTMLAnchorElement>('[data-panel-link]');
 
@@ -27,15 +25,9 @@ export function initDetailPanel(): () => void {
   const panelProjectNum = panel.querySelector<HTMLElement>('[data-panel-project-num]');
   const panelProjectTitle = panel.querySelector<HTMLElement>('[data-panel-project-title]');
   const panelProjectTags = panel.querySelector<HTMLElement>('[data-panel-project-tags]');
-  const panelProjectDescriptions = panel.querySelector<HTMLElement>(
-    '[data-panel-project-descriptions]',
-  );
-  const panelProjectHighlightsTitle = panel.querySelector<HTMLElement>(
-    '[data-panel-project-highlights-title]',
-  );
-  const panelProjectHighlights = panel.querySelector<HTMLUListElement>(
-    '[data-panel-project-highlights]',
-  );
+  const panelProjectDescriptions = panel.querySelector<HTMLElement>('[data-panel-project-descriptions]');
+  const panelProjectHighlightsTitle = panel.querySelector<HTMLElement>('[data-panel-project-highlights-title]');
+  const panelProjectHighlights = panel.querySelector<HTMLUListElement>('[data-panel-project-highlights]');
   const panelProjectTech = panel.querySelector<HTMLUListElement>('[data-panel-project-tech]');
   const panelProjectExtra = panel.querySelector<HTMLElement>('[data-panel-project-extra]');
   const panelProjectLinks = panel.querySelector<HTMLElement>('[data-panel-project-links]');
@@ -96,8 +88,7 @@ export function initDetailPanel(): () => void {
       .map((el) => `<p>${el.innerHTML}</p>`)
       .join('');
 
-    const highlightsTitle =
-      article.querySelector('.project-highlights-title')?.textContent || 'Key Highlights';
+    const highlightsTitle = article.querySelector('.project-highlights-title')?.textContent || 'Key Highlights';
     const highlightsHtml = article.querySelector('.project-highlights-list')?.innerHTML || '';
 
     // Tech stack from the hidden .project-meta sidebar
@@ -115,17 +106,12 @@ export function initDetailPanel(): () => void {
     const note = section.querySelector('.project-meta-note')?.textContent || '';
 
     // Extra meta: any .project-meta-section whose label isn't "Tech Stack"
-    const extraSections = Array.from(
-      section.querySelectorAll<HTMLElement>('.project-meta-section'),
-    ).filter((el) => {
+    const extraSections = Array.from(section.querySelectorAll<HTMLElement>('.project-meta-section')).filter((el) => {
       const label = el.querySelector('.project-meta-label')?.textContent?.trim().toLowerCase();
       return label && label !== 'tech stack';
     });
     const extraHtml = extraSections
-      .map(
-        (el) =>
-          `<div class="panel-project-extra-section">${el.innerHTML}</div>`,
-      )
+      .map((el) => `<div class="panel-project-extra-section">${el.innerHTML}</div>`)
       .join('');
 
     if (panelProjectNum) panelProjectNum.textContent = num;
@@ -384,6 +370,7 @@ export function initDetailPanel(): () => void {
   // ── Region-based auto-dismiss ──
   // When the user scrolls into a different region than the pinned item's
   // region, close the panel. Projects collapse into one logical region.
+  // Region tracking itself lives in section-observer.ts ('sectionchange').
   const regionFor = (el: Element): string | null => {
     const section = el.closest<HTMLElement>('section[id]');
     if (!section) return null;
@@ -392,52 +379,34 @@ export function initDetailPanel(): () => void {
     return id; // 'hero', 'experience', 'skills', 'contact'
   };
 
-  let activeRegion: string | null = null;
-
-  const regionSections: HTMLElement[] = [
-    ...Array.from(document.querySelectorAll<HTMLElement>('#hero, #experience, #skills, #projects, #contact')),
-    ...Array.from(document.querySelectorAll<HTMLElement>('[id^="project-"]')),
-  ];
-
-  const regionObserver = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const section = entry.target as HTMLElement;
-        const next = section.id.startsWith('project-') ? 'projects' : section.id;
-        if (next === activeRegion) continue;
-        activeRegion = next;
-
-        if (pinnedItem) {
-          const pinnedRegion = regionFor(pinnedItem);
-          if (pinnedRegion && pinnedRegion !== activeRegion) {
-            closePanel();
-          }
+  window.addEventListener(
+    'sectionchange',
+    ((e: CustomEvent<{ region: string }>) => {
+      const activeRegion = e.detail.region;
+      if (pinnedItem) {
+        const pinnedRegion = regionFor(pinnedItem);
+        if (pinnedRegion && pinnedRegion !== activeRegion) {
+          closePanel();
         }
       }
-    },
-    { root: null, rootMargin: '-50% 0px -50% 0px', threshold: 0 },
+    }) as EventListener,
+    { signal: ac.signal },
   );
-
-  for (const section of regionSections) regionObserver.observe(section);
 
   const onBreakpointChange = (e: MediaQueryListEvent): void => {
     isDesktop = e.matches;
     clearHideTimeout();
     hoveredItem = null;
     closePanel();
-    experienceList
-      ?.querySelectorAll<HTMLElement>('[data-experience]')
-      .forEach((item) => {
-        item.classList.remove('is-expanded', 'is-active');
-        item.querySelector('.experience-accordion')?.remove();
-      });
+    experienceList?.querySelectorAll<HTMLElement>('[data-experience]').forEach((item) => {
+      item.classList.remove('is-expanded', 'is-active');
+      item.querySelector('.experience-accordion')?.remove();
+    });
   };
 
   desktopMq.addEventListener('change', onBreakpointChange, { signal: ac.signal });
 
   return () => {
     ac.abort();
-    regionObserver.disconnect();
   };
 }

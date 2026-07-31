@@ -1,106 +1,78 @@
 /**
  * Three.js Manager
- * Handles Three.js renderer, scene, and EffectComposer for watercolor post-processing
+ * Renders the Nylander rose surface into a low-res target, then quantizes it
+ * to bone-on-void stipple through an ordered Bayer 8x8 dither pass.
+ * Two manual passes per frame -- no EffectComposer.
  */
 
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { DEFAULT_ROSE, PRECESS, type RoseParams } from './rose-params';
 import { displacementShader } from './shaders/displacement';
-import { kuwaharaShader } from './shaders/kuwahara';
-import { proceduralGradientShader } from './shaders/procedural-gradient';
-import { generatePaperTexture, watercolorEnhanceShader } from './shaders/watercolor-enhance';
+import { createBayerTexture, createNeutralDisplacementTexture, ditherShader } from './shaders/dither';
+import { buildRoseGeometry, indicesPerThetaColumn, roseShader } from './shaders/rose';
 
 interface ThreeManagerConfig {
   canvas: HTMLCanvasElement;
   isMobile: boolean;
 }
 
-export interface PaintingMetadata {
-  title: string;
-  artist: string;
-  year?: string;
-  url: string;
-}
+// Dither cell size in CSS pixels. Fixed regardless of DPR so the stipple
+// reads identically on 1x and 3x displays.
+const DOT_SCALE = 2;
 
-// Painting metadata with attribution info
-export const PAINTINGS: PaintingMetadata[] = [
-  {
-    title: 'The Hay Wain',
-    artist: 'John Constable',
-    year: '1821',
-    url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/d/d9/John_Constable_The_Hay_Wain.jpg/1280px-John_Constable_The_Hay_Wain.jpg',
-  },
-  {
-    title: 'Water Lilies',
-    artist: 'Claude Monet',
-    year: '1906',
-    url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/Claude_Monet_-_Water_Lilies_-_1906%2C_Ryerson.jpg/1280px-Claude_Monet_-_Water_Lilies_-_1906%2C_Ryerson.jpg',
-  },
-  {
-    title: 'The Fighting Temeraire',
-    artist: 'J.M.W. Turner',
-    year: '1839',
-    url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/30/The_Fighting_Temeraire%2C_JMW_Turner%2C_National_Gallery.jpg/1280px-The_Fighting_Temeraire%2C_JMW_Turner%2C_National_Gallery.jpg',
-  },
-  {
-    title: 'Impression, Sunrise',
-    artist: 'Claude Monet',
-    year: '1872',
-    url: 'https://upload.wikimedia.org/wikipedia/commons/5/59/Monet_-_Impression%2C_Sunrise.jpg',
-  },
-  {
-    title: 'Rain, Steam and Speed',
-    artist: 'J.M.W. Turner',
-    year: '1844',
-    url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/9/96/Turner_-_Rain%2C_Steam_and_Speed_-_National_Gallery_file.jpg/1280px-Turner_-_Rain%2C_Steam_and_Speed_-_National_Gallery_file.jpg',
-  },
-  {
-    title: 'After the Typhoon',
-    artist: 'Felix Resurreccion Hidalgo',
-    year: '1879',
-    url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b6/After_the_Typhoon_by_F%C3%A9lix_Resurrecci%C3%B3n_Hidalgo.jpg/1280px-After_the_Typhoon_by_F%C3%A9lix_Resurrecci%C3%B3n_Hidalgo.jpg',
-  },
-  {
-    title: 'The Magpie',
-    artist: 'Claude Monet',
-    year: '1869',
-    url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/7/78/Claude_Monet_-_The_Magpie_-_Google_Art_Project.jpg/1280px-Claude_Monet_-_The_Magpie_-_Google_Art_Project.jpg',
-  },
-];
+// Specimen pose. NEGATIVE pitch tips the bloom's face toward the camera --
+// positive tips it away, showing the back of the outer whorl with the cup
+// pointing at the floor. Shallow, so the full spiral reads concentrically and
+// the furled eye stays visible. The small screen-space roll keeps the
+// silhouette off bilateral symmetry.
+export const TILT_X = -0.35;
+export const ROLL_Z = 0.14;
+const ROSE_SCALE = 0.62; // bloom world radius at fit-scale 1
+const ROSE_CENTER_NDC_X = 0.691; // center of the right 62% (0.382 + 0.618/2)
+const ROSE_SHIFT_Y = 0.05; // optical center sits a touch above geometric
+// Outermost reach of the bloom silhouette in spinGroup-local units; drives
+// the fit-scale so no petal crops as the disc turns
+const ROSE_EXTENT = 1.0;
+const FIT_MARGIN = 0.94; // breathing room inside the tightest viewport constraint
+// Floor for narrow (mobile) viewports: a fully-fitted disc vanishes behind the
+// stacked cards, so let it bleed past the edges and peek through layout gaps
+const MIN_FIT_SCALE = 0.65;
 
 export class ThreeManager {
   canvas: HTMLCanvasElement;
   renderer: THREE.WebGLRenderer;
-  scene: THREE.Scene;
-  camera: THREE.OrthographicCamera;
-  composer: EffectComposer;
   isMobile: boolean;
 
-  // The fullscreen noise plane
-  noiseMesh: THREE.Mesh;
-  noiseMaterial: THREE.ShaderMaterial;
+  // Rose scene. roseGroup carries the anchor/tilt/fit-scale, spinGroup
+  // carries the z-spin, and the single bloom lives inside the spinning frame.
+  roseScene: THREE.Scene;
+  roseCamera: THREE.PerspectiveCamera;
+  roseGroup: THREE.Group;
+  spinGroup: THREE.Group;
+  roseMesh: THREE.Mesh;
+  roseMaterial: THREE.ShaderMaterial;
+  roseGeometry: THREE.BufferGeometry;
+  private readonly thetaSegs: number;
+  private readonly xSegs: number;
+  private currentRoseParams: RoseParams = DEFAULT_ROSE;
 
-  // Post-processing passes
-  renderPass: RenderPass;
-  kuwaharaPass: ShaderPass;
-  watercolorPass: ShaderPass;
+  // Dither pass
+  ditherScene: THREE.Scene;
+  ditherCamera: THREE.OrthographicCamera;
+  ditherMaterial: THREE.ShaderMaterial;
+  private ditherMesh: THREE.Mesh;
+  private bayerTexture: THREE.DataTexture;
+  private neutralDisplacement: THREE.DataTexture;
+  sceneTarget: THREE.WebGLRenderTarget | null = null;
 
-  // Paper texture
-  paperTexture: THREE.DataTexture;
+  // Resolves after the first dithered frame hits the canvas
+  readonly firstFrameRendered: Promise<void>;
+  private resolveFirstFrame!: () => void;
+  private hasRenderedFirstFrame = false;
 
-  // Placeholder texture for mobile (prevents null sampler issues)
-  placeholderTexture: THREE.DataTexture;
-
-  // Painting textures for idle cycling
-  paintingTextures: (THREE.Texture | null)[] = Array.from({ length: PAINTINGS.length }, () => null);
-  currentPaintingIndex: number = 0;
-
-  // Promise that resolves when first painting loads (for fast initial render)
-  readonly paintingsLoaded: Promise<void>;
-
-  // Displacement ping-pong buffers
+  // Displacement ping-pong buffers (retained for the cursor-shimmer stretch;
+  // the pass only runs when shimmerEnabled is true)
+  shimmerEnabled = false;
   displacementTargetA!: THREE.WebGLRenderTarget;
   displacementTargetB!: THREE.WebGLRenderTarget;
   displacementScene!: THREE.Scene;
@@ -112,9 +84,6 @@ export class ThreeManager {
   // Track WebGL support
   webglVersion: 1 | 2 | 0 = 0;
 
-  // Resolution for uniforms
-  resolution: THREE.Vector2;
-
   // Canvas resize observer
   private resizeObserver: ResizeObserver;
 
@@ -125,17 +94,21 @@ export class ThreeManager {
   constructor(config: ThreeManagerConfig) {
     this.canvas = config.canvas;
     this.isMobile = config.isMobile;
-    this.resolution = new THREE.Vector2();
 
-    // Initialize Three.js renderer
+    this.firstFrameRendered = new Promise<void>((resolve) => {
+      this.resolveFirstFrame = resolve;
+    });
+
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      alpha: true,
+      alpha: false,
       antialias: false,
       powerPreference: 'low-power',
     });
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // DPR intentionally fixed at 1: the drawing buffer matches CSS pixels so
+    // dither dots keep the same physical size on high-density displays.
+    this.renderer.setPixelRatio(1);
 
     // Detect WebGL version
     const gl = this.renderer.getContext();
@@ -145,40 +118,65 @@ export class ThreeManager {
       this.webglVersion = 1;
     }
 
-    // Create scene and camera
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    // --- Rose scene ---
+    this.roseScene = new THREE.Scene();
+    this.roseScene.background = new THREE.Color(0x000000);
+    this.roseCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
+    this.roseCamera.position.set(0, 0, 3);
 
-    // Generate paper texture
-    this.paperTexture = this.createPaperTexture();
+    // One mesh gets the whole budget now that the satellites are gone: fine
+    // enough that the engraved creases stay clean at full plate size
+    this.thetaSegs = this.isMobile ? 512 : 1024;
+    this.xSegs = this.isMobile ? 12 : 20;
+    this.roseGeometry = buildRoseGeometry(this.thetaSegs, this.xSegs);
+    this.roseMaterial = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(roseShader.uniforms),
+      vertexShader: roseShader.vertexShader,
+      fragmentShader: roseShader.fragmentShader,
+      side: THREE.DoubleSide,
+    });
+    this.roseMesh = new THREE.Mesh(this.roseGeometry, this.roseMaterial);
+    // Apply the shape params so rose-params.ts is authoritative rather than
+    // shadowing the shader's defaults
+    this.setRoseParams(DEFAULT_ROSE);
+    this.roseGroup = new THREE.Group();
+    // ZYX so the Z roll applies after the X pitch -- a roll about the view
+    // axis (silhouette attitude), not a spin offset about the disc normal
+    this.roseGroup.rotation.order = 'ZYX';
+    this.roseGroup.rotation.set(TILT_X, 0, ROLL_Z);
+    this.roseGroup.scale.setScalar(ROSE_SCALE);
+    this.spinGroup = new THREE.Group();
+    this.spinGroup.add(this.roseMesh);
+    this.roseGroup.add(this.spinGroup);
+    this.roseScene.add(this.roseGroup);
 
-    // Create placeholder texture for mobile (prevents null sampler issues)
-    this.placeholderTexture = this.createPlaceholderTexture();
+    // --- Dither pass ---
+    this.ditherScene = new THREE.Scene();
+    this.ditherCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.ditherMaterial = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(ditherShader.uniforms),
+      vertexShader: ditherShader.vertexShader,
+      fragmentShader: ditherShader.fragmentShader,
+    });
+    this.bayerTexture = createBayerTexture();
+    this.neutralDisplacement = createNeutralDisplacementTexture();
+    this.ditherMaterial.uniforms.tBayer.value = this.bayerTexture;
+    this.ditherMaterial.uniforms.tDisplacement.value = this.neutralDisplacement;
+    this.ditherMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ditherMaterial);
+    this.ditherScene.add(this.ditherMesh);
 
-    // Initialize displacement buffers for water effect
+    // Displacement buffers (idle unless shimmer is enabled)
     this.initDisplacementBuffers();
-
-    // Load first painting only for fast initial render
-    // Remaining paintings loaded in background after UI is visible (desktop only)
-    this.paintingsLoaded = this.loadFirstPainting();
-
-    // Create noise plane
-    this.noiseMaterial = this.createNoiseMaterial();
-    this.noiseMesh = this.createNoiseMesh();
-    this.scene.add(this.noiseMesh);
-
-    // Set up post-processing
-    this.composer = new EffectComposer(this.renderer);
-    this.renderPass = new RenderPass(this.scene, this.camera);
-    this.kuwaharaPass = this.createKuwaharaPass();
-    this.watercolorPass = this.createWatercolorPass();
-
-    this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.kuwaharaPass);
-    this.composer.addPass(this.watercolorPass);
 
     // Initial resize
     this.resize();
+
+    // Webfont metrics shift the printed index's rect -- re-measure once
+    // fonts land, and repaint if the first frame already went out
+    document.fonts?.ready.then(() => {
+      this.updateVoidRect();
+      if (this.hasRenderedFirstFrame) this.render();
+    });
 
     // Observe CSS-driven size changes (dvh shifts, orientation, window resize)
     // On mobile, skip height-only changes < 150px (iOS toolbar show/hide during scroll)
@@ -195,41 +193,10 @@ export class ThreeManager {
   }
 
   /**
-   * Create 1x1 placeholder texture (prevents null sampler issues on mobile)
-   */
-  createPlaceholderTexture(): THREE.DataTexture {
-    const data = new Uint8Array([0, 0, 0, 255]); // 1x1 black pixel
-    const texture = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
-    texture.needsUpdate = true;
-    return texture;
-  }
-
-  /**
-   * Create procedural paper texture
-   */
-  createPaperTexture(): THREE.DataTexture {
-    const size = this.isMobile ? 256 : 512;
-    const { data, width, height } = generatePaperTexture(size);
-
-    const texture = new THREE.DataTexture(
-      data as unknown as Uint8Array<ArrayBuffer>,
-      width,
-      height,
-      THREE.RGBAFormat,
-      THREE.UnsignedByteType,
-    );
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.needsUpdate = true;
-
-    return texture;
-  }
-
-  /**
-   * Initialize displacement ping-pong render targets for water effect
+   * Initialize displacement ping-pong render targets (cursor-shimmer stretch)
    */
   initDisplacementBuffers(): void {
-    const size = 512; // Displacement texture resolution
+    const size = 512;
 
     const options: THREE.RenderTargetOptions = {
       minFilter: THREE.LinearFilter,
@@ -241,11 +208,9 @@ export class ThreeManager {
     this.displacementTargetA = new THREE.WebGLRenderTarget(size, size, options);
     this.displacementTargetB = new THREE.WebGLRenderTarget(size, size, options);
 
-    // Create separate scene for displacement rendering
     this.displacementScene = new THREE.Scene();
     this.displacementCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-    // Create displacement material - ink diffusion + wave equation
     this.displacementMaterial = new THREE.ShaderMaterial({
       uniforms: {
         tPrevState: { value: null },
@@ -267,7 +232,6 @@ export class ThreeManager {
       fragmentShader: displacementShader.fragmentShader,
     });
 
-    // Create fullscreen quad for displacement
     const geometry = new THREE.PlaneGeometry(2, 2);
     this.displacementMesh = new THREE.Mesh(geometry, this.displacementMaterial);
     this.displacementScene.add(this.displacementMesh);
@@ -277,33 +241,27 @@ export class ThreeManager {
    * Render displacement pass with ping-pong buffering
    */
   renderDisplacementPass(): void {
-    // Determine source and target
     const source = this.currentDisplacementTarget === 'A' ? this.displacementTargetA : this.displacementTargetB;
     const target = this.currentDisplacementTarget === 'A' ? this.displacementTargetB : this.displacementTargetA;
 
-    // Set previous frame's state as input
     this.displacementMaterial.uniforms.tPrevState.value = source.texture;
 
-    // Render to target
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.displacementScene, this.displacementCamera);
     this.renderer.setRenderTarget(null);
 
-    // Swap targets for next frame
     this.currentDisplacementTarget = this.currentDisplacementTarget === 'A' ? 'B' : 'A';
   }
 
   /**
-   * Get current displacement texture for sampling in other shaders
+   * Get current displacement texture for sampling in the dither pass
    */
   getDisplacementTexture(): THREE.Texture {
-    // Return the texture we just rendered to
     return this.currentDisplacementTarget === 'A' ? this.displacementTargetB.texture : this.displacementTargetA.texture;
   }
 
   /**
-   * Clear displacement buffers - call when aspect ratio changes
-   * Prevents stale displacement from misaligning with new image content
+   * Clear displacement buffers
    */
   clearDisplacementBuffer(): void {
     this.renderer.setRenderTarget(this.displacementTargetA);
@@ -314,209 +272,82 @@ export class ThreeManager {
   }
 
   /**
-   * Update displacement uniforms
+   * Update displacement uniforms (cursor-shimmer stretch)
    */
   updateDisplacement(x: number, y: number, isActive: boolean, moveIntensity: number): void {
     if (this.isMobile) return;
 
-    // Store previous mouse position before updating
     const currentMouse = this.displacementMaterial.uniforms.u_mouse.value;
     this.displacementMaterial.uniforms.u_prevMouse.value.set(currentMouse.x, currentMouse.y);
 
-    // Update current mouse position
     this.displacementMaterial.uniforms.u_mouse.value.set(x, y);
     this.displacementMaterial.uniforms.u_isActive.value = isActive ? 1.0 : 0.0;
     this.displacementMaterial.uniforms.u_moveIntensity.value = moveIntensity;
   }
 
   /**
-   * Load only the first painting for fast initial render
+   * Half extents of the view frustum at the rose plane (z = 0), in world
+   * units -- used by resize() to fit the bloom into the viewport.
    */
-  loadFirstPainting(): Promise<void> {
-    const loader = new THREE.TextureLoader();
-    const firstPainting = PAINTINGS[0];
-
-    return new Promise<void>((resolve) => {
-      loader.load(
-        firstPainting.url,
-        (texture) => {
-          texture.minFilter = THREE.LinearFilter;
-          texture.magFilter = THREE.LinearFilter;
-          this.paintingTextures[0] = texture;
-
-          // Set as current painting
-          if (this.noiseMaterial) {
-            this.noiseMaterial.uniforms.u_imageCurrent.value = texture;
-            const aspect = texture.image.width / texture.image.height;
-            this.noiseMaterial.uniforms.u_imageAspect.value = aspect;
-            this.displacementMaterial.uniforms.u_imageAspect.value = aspect;
-          }
-          resolve();
-        },
-        undefined,
-        (error) => {
-          console.warn('Failed to load first painting:', error);
-          // Fall back to Voronoi pattern
-          if (this.noiseMaterial) {
-            this.noiseMaterial.uniforms.u_useImage.value = 0;
-          }
-          resolve();
-        },
-      );
-    });
+  getViewHalfExtents(): { halfW: number; halfH: number } {
+    const dist = this.roseCamera.position.z;
+    const halfH = Math.tan((this.roseCamera.fov * Math.PI) / 360) * dist;
+    return { halfW: halfH * this.roseCamera.aspect, halfH };
   }
 
   /**
-   * Load remaining paintings in background (desktop only)
-   * Call this after UI is visible to avoid blocking initial render
+   * Set the Nylander rose shape parameters (theta span, petal density, decay)
    */
-  loadRemainingPaintings(): void {
-    // Skip on mobile - only first painting is used
-    if (this.isMobile) return;
+  setRoseParams(p: RoseParams): void {
+    const u = this.roseMaterial.uniforms;
+    u.u_thetaMin.value = p.thetaMin;
+    u.u_thetaMax.value = p.thetaMax;
+    u.u_petalDensity.value = p.density;
+    u.u_phiDecay.value = p.decay;
+    this.currentRoseParams = p;
+  }
 
-    const loader = new THREE.TextureLoader();
-
-    // Load paintings 1-6 (index 0 already loaded)
-    PAINTINGS.slice(1).forEach((painting, sliceIndex) => {
-      const index = sliceIndex + 1; // Actual index in PAINTINGS array
-      loader.load(
-        painting.url,
-        (texture) => {
-          texture.minFilter = THREE.LinearFilter;
-          texture.magFilter = THREE.LinearFilter;
-          this.paintingTextures[index] = texture;
-
-          // Set up next painting texture when painting 1 loads
-          if (index === 1 && this.noiseMaterial) {
-            this.noiseMaterial.uniforms.u_imageNext.value = texture;
-            const nextAspect = texture.image.width / texture.image.height;
-            this.noiseMaterial.uniforms.u_imageAspectNext.value = nextAspect;
-          }
-        },
-        undefined,
-        (error) => {
-          console.warn(`Failed to load painting ${index}:`, error);
-        },
-      );
-    });
+  getRoseParams(): RoseParams {
+    return this.currentRoseParams;
   }
 
   /**
-   * Prepare next painting for transition
+   * Trace progress in [0, 1] -- maps to drawRange over theta columns so the
+   * curve draws (or undraws) petal by petal.
    */
-  prepareNextPainting(nextIndex: number): void {
-    const nextTexture = this.paintingTextures[nextIndex];
-    if (nextTexture && this.noiseMaterial) {
-      this.noiseMaterial.uniforms.u_imageNext.value = nextTexture;
-      // Set next image's aspect ratio for correct UV calculation during wash
-      const aspect = nextTexture.image.width / nextTexture.image.height;
-      this.noiseMaterial.uniforms.u_imageAspectNext.value = aspect;
-    }
+  setTraceProgress(p: number): void {
+    const columns = Math.floor(Math.max(0, Math.min(1, p)) * this.thetaSegs);
+    this.roseGeometry.setDrawRange(0, columns * indicesPerThetaColumn(this.xSegs));
   }
 
   /**
-   * Complete painting transition - swap current to next
+   * Bloom spin (radians, about the tilted disc's own axis)
    */
-  completePaintingTransition(newIndex: number): void {
-    this.currentPaintingIndex = newIndex;
-    const currentTexture = this.paintingTextures[newIndex];
-    if (currentTexture && this.noiseMaterial) {
-      this.noiseMaterial.uniforms.u_imageCurrent.value = currentTexture;
-      // Update aspect ratio for both shaders
-      const aspect = currentTexture.image.width / currentTexture.image.height;
-      this.noiseMaterial.uniforms.u_imageAspect.value = aspect;
-      this.displacementMaterial.uniforms.u_imageAspect.value = aspect;
-    }
+  setRotation(rad: number): void {
+    this.spinGroup.rotation.z = rad;
   }
 
   /**
-   * Create the noise shader material
-   * Toggle u_useImage: 1 = image mode, 0 = voronoi mode
+   * Precession: walk the pose around a slow cone about the base tilt, so the
+   * silhouette changes over a revolution instead of turning like a record on
+   * a turntable. Desktop only -- on mobile the render loop sleeps when the
+   * scene is at rest, and a permanently moving pose would never let it.
    */
-  createNoiseMaterial(): THREE.ShaderMaterial {
-    return new THREE.ShaderMaterial({
-      uniforms: {
-        u_time: { value: 0.0 },
-        u_resolution: { value: new THREE.Vector2() },
-        u_color1: { value: new THREE.Vector3(0.9, 0.9, 0.9) },
-        u_color2: { value: new THREE.Vector3(0.7, 0.7, 0.7) },
-        u_imageCurrent: { value: this.placeholderTexture }, // Use placeholder until loaded
-        u_imageNext: { value: this.placeholderTexture },
-        u_imageAspect: { value: 1.0 }, // Current image aspect ratio
-        u_imageAspectNext: { value: 1.0 }, // Next image aspect ratio for transitions
-        u_useImage: { value: 1 }, // 1 = use image, 0 = use voronoi
-        u_isMobile: { value: this.isMobile ? 1 : 0 }, // 1 = contain mode, 0 = cover mode
-        u_washProgress: { value: 0.0 }, // Crossfade progress between paintings
-        u_washAngle: { value: 0.0 }, // Random angle for wash direction
-      },
-      vertexShader: proceduralGradientShader.vertexShader,
-      fragmentShader: proceduralGradientShader.fragmentShader,
-    });
+  setPrecession(elapsedS: number): void {
+    const phase = (2 * Math.PI * elapsedS) / PRECESS.PERIOD_S;
+    this.roseGroup.rotation.x = TILT_X + PRECESS.AMPLITUDE * Math.sin(phase);
+    this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase);
   }
 
   /**
-   * Create the fullscreen noise mesh
+   * Update time uniform (feeds the displacement simulation only)
    */
-  createNoiseMesh(): THREE.Mesh {
-    const geometry = new THREE.PlaneGeometry(2, 2);
-    return new THREE.Mesh(geometry, this.noiseMaterial);
+  updateTime(time: number): void {
+    this.displacementMaterial.uniforms.u_time.value = time;
   }
 
   /**
-   * Create the Kuwahara filter pass with displacement-based reveal
-   */
-  createKuwaharaPass(): ShaderPass {
-    const pass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        tDisplacement: { value: null },
-        u_resolution: { value: new THREE.Vector2() },
-        u_kernelSize: { value: 8 },
-        u_mouse: { value: new THREE.Vector2(0.5, 0.5) },
-        u_revealRadius: { value: 0.15 },
-        u_revealSoftness: { value: 0.1 },
-        u_useDisplacement: { value: this.isMobile ? 0 : 1 },
-        u_brightness: { value: 1.4 },
-        u_time: { value: 0.0 },
-        u_edgeDarkness: { value: 0.4 },
-        u_distortionStrength: { value: 0.06 },
-        u_sampleMode: { value: 0 },
-      },
-      vertexShader: kuwaharaShader.vertexShader,
-      fragmentShader: kuwaharaShader.fragmentShader,
-    });
-
-    return pass;
-  }
-
-  /**
-   * Create the watercolor enhancement pass
-   */
-  createWatercolorPass(): ShaderPass {
-    const pass = new ShaderPass({
-      uniforms: {
-        tDiffuse: { value: null },
-        tPaper: { value: this.paperTexture },
-        tDisplacement: { value: null },
-        u_resolution: { value: new THREE.Vector2() },
-        u_paperStrength: { value: 0.45 },
-        u_paperScale: { value: 3.0 },
-        u_saturation: { value: 1.5 },
-        u_edgeDarkening: { value: 0.4 },
-        u_vignetteStrength: { value: 0.25 },
-        u_useDisplacement: { value: this.isMobile ? 0 : 1 },
-        u_contrast: { value: 1.1 },
-        u_skipEdgeDetection: { value: this.isMobile ? 1 : 0 },
-      },
-      vertexShader: watercolorEnhanceShader.vertexShader,
-      fragmentShader: watercolorEnhanceShader.fragmentShader,
-    });
-
-    return pass;
-  }
-
-  /**
-   * Resize renderer and update resolution uniforms
+   * Resize renderer, low-res dither target, and camera framing
    */
   resize(): void {
     const width = this.canvas.clientWidth;
@@ -527,100 +358,114 @@ export class ThreeManager {
     this.lastCanvasWidth = width;
     this.lastCanvasHeight = height;
 
-    // Update renderer (false = don't set inline styles, CSS handles sizing)
+    // false = don't set inline styles, CSS handles sizing
     this.renderer.setSize(width, height, false);
 
-    // Update composer size (reads renderer's pixelRatio internally)
-    this.composer.setSize(width, height);
+    // Low-res scene target: each texel becomes one DOT_SCALE-px dither cell
+    const lowW = Math.ceil(width / DOT_SCALE);
+    const lowH = Math.ceil(height / DOT_SCALE);
+    this.sceneTarget?.dispose();
+    this.sceneTarget = new THREE.WebGLRenderTarget(lowW, lowH, {
+      magFilter: THREE.NearestFilter,
+      minFilter: THREE.NearestFilter,
+      depthBuffer: true,
+    });
+    this.ditherMaterial.uniforms.tScene.value = this.sceneTarget.texture;
+    this.ditherMaterial.uniforms.u_lowResolution.value.set(lowW, lowH);
+    this.updateVoidRect();
 
-    // Update resolution uniforms at device-pixel scale
-    const dpr = this.renderer.getPixelRatio();
-    this.resolution.set(width * dpr, height * dpr);
+    this.roseCamera.aspect = width / height;
+    this.roseCamera.updateProjectionMatrix();
 
-    // Update all shader uniforms that need resolution
-    this.noiseMaterial.uniforms.u_resolution.value.copy(this.resolution);
-    this.kuwaharaPass.uniforms.u_resolution.value.copy(this.resolution);
-    this.watercolorPass.uniforms.u_resolution.value.copy(this.resolution);
-    this.displacementMaterial.uniforms.u_resolution.value.copy(this.resolution);
+    // Center the bloom horizontally in the right 62% of the viewport.
+    // On narrow (mobile) viewports the column layout stacks, so center instead.
+    const centerNdcX = width < 1024 ? 0.5 : ROSE_CENTER_NDC_X;
+    const { halfW, halfH } = this.getViewHalfExtents();
+    this.roseGroup.position.x = (centerNdcX * 2 - 1) * halfW;
+    this.roseGroup.position.y = ROSE_SHIFT_Y;
+
+    // Fit-scale so the FULL rotating disc stays inside the viewport: a
+    // cropped disc means petals sliding off-screen every revolution. The
+    // binding constraints are the right edge and the top of the tilted disc
+    // (its near half leans toward the camera and magnifies in perspective).
+    const rWorld = ROSE_EXTENT * ROSE_SCALE;
+    const dist = this.roseCamera.position.z;
+    const roomX = halfW - this.roseGroup.position.x;
+    // Budget for the steepest pose the precession reaches, not the base tilt
+    const pitch = Math.abs(TILT_X) + PRECESS.AMPLITUDE;
+    // The half leaning toward the camera magnifies in perspective; the far
+    // half foreshortens. Precession swaps which is which, so both edges get
+    // the near-half budget.
+    const nearExtent = ((rWorld * Math.cos(pitch)) / (dist - rWorld * Math.sin(pitch))) * dist;
+    const fitScale = Math.max(
+      MIN_FIT_SCALE,
+      Math.min(
+        1,
+        (FIT_MARGIN * roomX) / rWorld,
+        (FIT_MARGIN * (halfH - ROSE_SHIFT_Y)) / nearExtent,
+        (FIT_MARGIN * (halfH + ROSE_SHIFT_Y)) / nearExtent,
+      ),
+    );
+    this.roseGroup.scale.setScalar(ROSE_SCALE * fitScale);
+
+    this.displacementMaterial.uniforms.u_resolution.value.set(width, height);
   }
 
   /**
-   * Update time uniform
+   * Hand the printed index's rect to the dither pass so the rose dissolves
+   * under it instead of colliding with the text. Offscreen sentinel when the
+   * index is hidden (below the desktop breakpoint).
    */
-  updateTime(time: number): void {
-    this.noiseMaterial.uniforms.u_time.value = time;
-    this.displacementMaterial.uniforms.u_time.value = time;
-    this.kuwaharaPass.uniforms.u_time.value = time;
+  private updateVoidRect(): void {
+    const uniform = this.ditherMaterial.uniforms.u_voidRect.value as THREE.Vector4;
+    const rect = document.querySelector('.void-index')?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) {
+      uniform.set(-1, -1, -1, -1);
+      return;
+    }
+    // Same normalized space as the mouse tracking: viewport fraction,
+    // Y flipped to the shader's bottom-left origin
+    uniform.set(
+      rect.left / window.innerWidth,
+      1 - rect.bottom / window.innerHeight,
+      rect.right / window.innerWidth,
+      1 - rect.top / window.innerHeight,
+    );
   }
 
   /**
-   * Update mouse position uniform (controls Kuwahara reveal)
-   */
-  updateMouse(x: number, y: number): void {
-    if (this.isMobile) return;
-    this.kuwaharaPass.uniforms.u_mouse.value.set(x, y);
-  }
-
-  /**
-   * Update color uniforms
-   */
-  updateColors(color1: number[], color2: number[]): void {
-    this.noiseMaterial.uniforms.u_color1.value.set(color1[0], color1[1], color1[2]);
-    this.noiseMaterial.uniforms.u_color2.value.set(color2[0], color2[1], color2[2]);
-  }
-
-  /**
-   * Update wash progress for painting crossfade
-   */
-  updateWashProgress(progress: number): void {
-    this.noiseMaterial.uniforms.u_washProgress.value = progress;
-  }
-
-  /**
-   * Set random angle for wash direction
-   */
-  randomizeWashAngle(): void {
-    // Full 360 degrees - any direction (in radians)
-    const angle = Math.random() * Math.PI * 2;
-    this.noiseMaterial.uniforms.u_washAngle.value = angle;
-  }
-
-  /**
-   * Render frame using EffectComposer
+   * Render frame: rose scene to low-res target, then dither pass to canvas
    */
   render(): void {
-    // Update displacement field (ping-pong)
-    if (!this.isMobile) {
-      this.renderDisplacementPass();
+    if (!this.sceneTarget) return;
 
-      // Pass displacement texture to Kuwahara and Watercolor passes
-      const displacementTexture = this.getDisplacementTexture();
-      this.kuwaharaPass.uniforms.tDisplacement.value = displacementTexture;
-      this.watercolorPass.uniforms.tDisplacement.value = displacementTexture;
-    } else {
-      // Mobile: use placeholder texture to prevent null sampler issues
-      this.kuwaharaPass.uniforms.tDisplacement.value = this.placeholderTexture;
-      this.watercolorPass.uniforms.tDisplacement.value = this.placeholderTexture;
+    if (this.shimmerEnabled && !this.isMobile) {
+      this.renderDisplacementPass();
+      this.ditherMaterial.uniforms.tDisplacement.value = this.getDisplacementTexture();
     }
 
-    // Render main scene through post-processing
-    this.composer.render();
+    this.renderer.setRenderTarget(this.sceneTarget);
+    this.renderer.render(this.roseScene, this.roseCamera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.ditherScene, this.ditherCamera);
+
+    if (!this.hasRenderedFirstFrame) {
+      this.hasRenderedFirstFrame = true;
+      this.resolveFirstFrame();
+    }
   }
 
   /**
    * Clean up resources
    */
   dispose(): void {
-    // Noise plane
-    this.noiseMaterial.dispose();
-    this.noiseMesh.geometry.dispose();
-
-    // Textures
-    this.paperTexture.dispose();
-    this.placeholderTexture.dispose();
-    this.paintingTextures.forEach((texture) => {
-      if (texture) texture.dispose();
-    });
+    this.roseGeometry.dispose();
+    this.roseMaterial.dispose();
+    this.ditherMesh.geometry.dispose();
+    this.ditherMaterial.dispose();
+    this.bayerTexture.dispose();
+    this.neutralDisplacement.dispose();
+    this.sceneTarget?.dispose();
 
     // Displacement resources
     this.displacementTargetA.dispose();
@@ -628,27 +473,8 @@ export class ThreeManager {
     this.displacementMaterial.dispose();
     this.displacementMesh.geometry.dispose();
 
-    // Dispose displacement scene children
-    this.displacementScene.traverse((object) => {
-      if (object instanceof THREE.Mesh) {
-        object.geometry?.dispose();
-        if (object.material instanceof THREE.Material) {
-          object.material.dispose();
-        }
-      }
-    });
-
-    // ShaderPass materials (created internally by ShaderPass)
-    if (this.kuwaharaPass.material) {
-      (this.kuwaharaPass.material as THREE.Material).dispose();
-    }
-    if (this.watercolorPass.material) {
-      (this.watercolorPass.material as THREE.Material).dispose();
-    }
-
-    // Observer, composer, and renderer
     this.resizeObserver.disconnect();
-    this.composer.dispose();
     this.renderer.dispose();
   }
 }
+
