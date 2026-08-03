@@ -31,7 +31,13 @@ const ROSE_SCALE = 0.62; // bloom world radius at fit-scale 1
 const ROSE_CENTER_NDC_X = 0.691; // center of the right 62% (0.382 + 0.618/2)
 const ROSE_SHIFT_Y = 0.05; // optical center sits a touch above geometric
 // Outermost reach of the bloom silhouette in spinGroup-local units; drives
-// the fit-scale so no petal crops as the disc turns
+// the fit-scale so no petal crops as the disc turns.
+// Unchanged by the thetaMin cut from -2*PI to +PI: measured, the silhouette
+// width per unit of scale moved only 0.654 -> 0.664. The tail whorls were
+// narrow tapered slabs lying INSIDE the outer bloom, so removing them took
+// area out of the middle of the print, not reach off its edge. Compensating
+// with a bigger ROSE_SCALE was tried and printed the bloom 13% oversized,
+// into the nav column.
 const ROSE_EXTENT = 1.0;
 const FIT_MARGIN = 0.94; // breathing room inside the tightest viewport constraint
 // Floor for narrow (mobile) viewports: a fully-fitted disc vanishes behind the

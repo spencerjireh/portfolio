@@ -28,10 +28,17 @@ export interface RoseParams {
  * specimen its petal structure.
  * These must stay in sync with roseShader's default uniforms; ThreeManager
  * applies them at construction so this file is the one place they live.
+ *
+ * thetaMin is +PI, not Nylander's -2*PI. Below 0 the strip narrows to nothing
+ * while still splaying outward, so those surfaces genuinely intersect the
+ * whorls inside them. Under the old tone-keyed print a smooth gradient blended
+ * them in and they were invisible; now that each petal holds one flat ink they
+ * read as foreign blades clipping through the bloom. Cutting the tail costs
+ * about two outer whorls, which ROSE_EXTENT/ROSE_SCALE compensate for.
  */
 export const HERO_ROSE: RoseParams = {
   id: 'hero',
-  thetaMin: -2 * PI,
+  thetaMin: PI,
   thetaMax: 15 * PI,
   density: 3.6,
   decay: 8,
@@ -43,23 +50,31 @@ export const DEFAULT_ROSE: RoseParams = HERO_ROSE;
 /**
  * Spot inks, raw sRGB components /255. Chosen light enough to survive
  * quantization against the void.
+ *
+ * Three inks only. The print used to carry six (sage, indigo, ochre, plum,
+ * madder, bone) because ink was keyed to TONE -- and spread across a tonal
+ * ramp those six read as a rainbow, with the green landing as an olive stain
+ * on whichever petals happened to be darkest. Ink is now keyed to PETAL
+ * IDENTITY, which leaves hue choices nowhere to hide: a flat plate per petal
+ * means every color present is a deliberate one.
  */
+export const INK_ROSE = [0.808, 0.576, 0.518] as const; // #CE9384
 export const INK_MADDER = [0.753, 0.42, 0.357] as const; // #C06B5B
-export const INK_SAGE = [0.561, 0.627, 0.541] as const; // #8FA08A
-export const INK_OCHRE = [0.749, 0.627, 0.353] as const; // #BFA05A
-export const INK_PLUM = [0.604, 0.42, 0.494] as const; // #9A6B7E
-export const INK_INDIGO = [0.435, 0.482, 0.612] as const; // #6F7B9C
 
 /**
- * Plate separation: the rose prints in six tonal bands, each in its own ink,
- * indexed 0 (deepest shadow) to 5 (highlight). The print is LIGHT-KEYED --
- * bone is the majority plate, holding the lit petal faces, with plum carrying
- * the shading beneath it and the warm inks confined to the recesses. Sage
- * stays at the bottom, covering least area.
- * Index order must match the dither shader's decode chain; see the comment
- * there for why plum and ochre are not in strict cool-to-warm order.
+ * Plate separation: each petal prints in ONE flat ink edge to edge, chosen by
+ * where the petal sits along the spiral, and the Bayer dot density alone
+ * carries its shading -- a chromolithograph stone, not a tonal separation.
+ * Plate 0 = rose, 1 = madder, 2 = bone; index order must match the dither
+ * shader's decode chain.
+ *
+ * Bone is the dominant plate by a wide margin (~70% of printed area), with the
+ * two warm inks as accents on a minority of petals. See u_plateRose /
+ * u_plateMadder in the rose shader for the thresholds, which are solved off a
+ * MEASURED area CDF -- visible area along the spiral is nothing like uniform,
+ * so plausible-looking edges collapse the print onto one plate.
  */
-export const BAND_COUNT = 6;
+export const PLATE_COUNT = 3;
 
 /** Scroll -> rotation boost, the one kinetic moment in the piece. */
 export const SCROLL = {

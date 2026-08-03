@@ -2,7 +2,7 @@
  * Ordered Bayer 8x8 Dither Shader
  * Quantizes the low-res scene render to flat spot inks on void: luma (.r)
  * thresholds against the Bayer matrix, and the plate index (.g, written by
- * the rose shader as band/15) selects which ink a lit dot prints in. Every
+ * the rose shader as plate/15) selects which ink a lit dot prints in. Every
  * output pixel is void or exactly ONE flat ink -- the invariant only holds
  * while the scene target stays NearestFilter/8-bit with no MSAA, so blended
  * .g values can never reach the decode.
@@ -11,7 +11,7 @@
  */
 
 import * as THREE from 'three';
-import { INK_INDIGO, INK_MADDER, INK_OCHRE, INK_PLUM, INK_SAGE } from '../rose-params';
+import { INK_MADDER, INK_ROSE } from '../rose-params';
 
 export const ditherShader = {
   uniforms: {
@@ -20,22 +20,12 @@ export const ditherShader = {
     u_lowResolution: { value: new THREE.Vector2(1, 1) },
     u_boneColor: { value: new THREE.Vector3(0.953, 0.941, 0.91) },
     u_voidColor: { value: new THREE.Vector3(0.024, 0.027, 0.031) },
-    // Plate inks, band 0 (deepest shadow) through band 5 (highlight).
-    // Sage still sits at the very bottom, where green reads as shade rather
-    // than foliage and covers the least area.
-    // Plum and ochre are DELIBERATELY out of a strict cool-to-warm order.
-    // Once bone became the majority plate, whichever ink sits directly below
-    // it inherits the whole second-largest region -- the tonal distribution
-    // piles up just under the highlight threshold. With ochre there the bloom
-    // printed cream-and-gold, warm shadows on a light key, which is the
-    // opposite of the intended cool shade. Plum at band 4 is what makes the
-    // shading read cool; the warm inks drop to the recesses, where madder
-    // reads as light bouncing around inside the bloom.
-    u_ink0: { value: new THREE.Vector3(...INK_SAGE) },
-    u_ink1: { value: new THREE.Vector3(...INK_INDIGO) },
-    u_ink2: { value: new THREE.Vector3(...INK_OCHRE) },
-    u_ink3: { value: new THREE.Vector3(...INK_MADDER) },
-    u_ink4: { value: new THREE.Vector3(...INK_PLUM) },
+    // Plate inks. The index is the PETAL's plate, not a tonal band: 0 = rose,
+    // 1 = madder, 2 = bone (which falls through to u_boneColor). Every petal
+    // prints in exactly one of these edge to edge, and the Bayer density below
+    // carries its shading.
+    u_ink0: { value: new THREE.Vector3(...INK_ROSE) },
+    u_ink1: { value: new THREE.Vector3(...INK_MADDER) },
     // Stretch: cursor shimmer via displacement buffer (no-op at strength 0)
     tDisplacement: { value: null as THREE.Texture | null },
     u_shimmerStrength: { value: 0.0 },
@@ -62,9 +52,6 @@ export const ditherShader = {
     uniform vec3 u_voidColor;
     uniform vec3 u_ink0;
     uniform vec3 u_ink1;
-    uniform vec3 u_ink2;
-    uniform vec3 u_ink3;
-    uniform vec3 u_ink4;
     uniform sampler2D tDisplacement;
     uniform float u_shimmerStrength;
     uniform vec4 u_voidRect;
@@ -85,14 +72,11 @@ export const ditherShader = {
 
       // Plate select via step/mix chain: GLSL ES 1.0 forbids indexing a
       // uniform array with a texture-derived value, so no palette array here.
-      // Band 5 (highlight) falls through to bone.
+      // Plate 2 (the majority) falls through to bone.
       float idx = floor(scene.g * 15.0 + 0.5);
       vec3 ink = u_ink0;
       ink = mix(ink, u_ink1, step(0.5, idx));
-      ink = mix(ink, u_ink2, step(1.5, idx));
-      ink = mix(ink, u_ink3, step(2.5, idx));
-      ink = mix(ink, u_ink4, step(3.5, idx));
-      ink = mix(ink, u_boneColor, step(4.5, idx));
+      ink = mix(ink, u_boneColor, step(1.5, idx));
 
       // Each low-res texel maps to exactly one Bayer cell (Repeat wrapping tiles it)
       float threshold = texture2D(tBayer, (vUv * u_lowResolution) / 8.0).r;
