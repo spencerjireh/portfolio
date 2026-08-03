@@ -339,6 +339,18 @@ export class ThreeManager {
   }
 
   /**
+   * Reassign one petal's ink at runtime. The plate table is a texture, so this
+   * is a two-byte poke -- retuning the composition doesn't need a Blender round
+   * trip until you want to keep the result. Used by rose-probe.
+   */
+  setPetalPlate(petal: number, plate: number): void {
+    const lut = this.plateLUT;
+    if (!lut || petal < 0 || petal > 255) return;
+    (lut.image.data as Uint8Array)[petal * 4] = plate;
+    lut.needsUpdate = true;
+  }
+
+  /**
    * Bloom progress in [0, 1]: 0 is the furled bud, 1 the open flower.
    *
    * Replaces the old center-out drawRange trace, which depended on the index

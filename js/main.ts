@@ -138,6 +138,13 @@ class Portfolio {
 
       this.sceneController = new SceneController(this.threeManager, { staticMode });
       this.sceneController.start();
+
+      // Print-tuning instrument. The dynamic import keeps it out of the
+      // production bundle entirely rather than merely unreachable.
+      if (import.meta.env.DEV) {
+        const tm = this.threeManager;
+        import('./webgl/rose-probe').then(({ installRoseProbe }) => installRoseProbe(tm));
+      }
     } catch (error) {
       console.error('Failed to initialize WebGL:', error);
       canvas.style.display = 'none';

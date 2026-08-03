@@ -22,16 +22,24 @@
 
 import * as THREE from 'three';
 
-/** Debug channels written to .b. Must match rose-probe's menu. */
+/**
+ * Debug channels written to .b. Must match rose-probe's menu.
+ *
+ * PRE_WINDOW is the one to solve the tone window against: it is the value
+ * u_toneBlack/u_toneWhite actually compare, i.e. after depth lift, furl shade,
+ * per-petal jitter and crease. RAW_LUMA is lighting only and sits earlier in
+ * the chain -- useful for judging the light rig, wrong for setting the window.
+ */
 export const DEBUG_CHANNEL = {
   OFF: 0,
-  RAW_LUMA: 1,
+  PRE_WINDOW: 1,
   WINDOWED: 2,
   RIM: 3,
   BOUNDARY: 4,
   NDL: 5,
   PETAL: 6,
   AXIS_R: 7,
+  RAW_LUMA: 8,
 } as const;
 
 export const roseShader = {
@@ -64,13 +72,23 @@ export const roseShader = {
     // the largest region of the bloom loses its halftone.
     u_highlightDensity: { value: 0.88 },
 
-    // Tone window: normalize raw luma into [black, white], then gamma. Its only
-    // job is shaping the dot-density curve within a petal, so it can be wide and
-    // near-linear. THESE ARE STALE -- they were solved off a measured CDF for the
-    // parametric surface, whose luma distribution has nothing in common with a
-    // sculpted mesh's. Re-solve with window.__rose.measure() / sweep().
-    u_toneBlack: { value: 0.08 },
-    u_toneWhite: { value: 0.4 },
+    // Tone window: normalize luma into [black, white], then gamma. Its only job
+    // is shaping the dot-density curve within a petal, so it is wide and
+    // near-linear.
+    //
+    // PROVISIONAL -- measured against the placeholder mesh, not a sculpt.
+    // Re-solve after the first real bake: __rose.debug(1); __rose.measure()
+    // and take the reported P2/P98.
+    //
+    // The previous values (0.08 / 0.40) were fitted to the parametric surface,
+    // whose luma topped out near 0.51. A mesh lands the same shading terms in
+    // [0.51, 1.0], entirely ABOVE that old white point, so every petal face
+    // saturated to flat unbroken ink -- measured at 40% of printed area with no
+    // halftone at all. Fitting the window to the actual distribution took that
+    // to 2% and cost nothing else. Worth remembering that this failure is
+    // invisible in code review and obvious in one readback.
+    u_toneBlack: { value: 0.51 },
+    u_toneWhite: { value: 1.0 },
     u_toneGamma: { value: 0.9 },
 
     // Engraved outline: near-silhouette darkening, applied last so it draws thin
@@ -269,6 +287,7 @@ export const roseShader = {
       // bloom's shadow comes from, the raw lambert range being far too narrow.
       // No toon banding: an ordered screen over a continuous gradient is already
       // a halftone, so quantizing first would throw away most of the dot range.
+      float preWindow = luma;
       float t = clamp((luma - u_toneBlack) / max(u_toneWhite - u_toneBlack, 1e-4), 0.0, 1.0);
       float windowed = pow(t, u_toneGamma);
 
@@ -290,13 +309,14 @@ export const roseShader = {
       // branch is uniform control flow and costs nothing in production.
       float dbg = 0.0;
       if (u_debugChannel > 0.5) {
-        if (u_debugChannel < 1.5) dbg = rawLuma;
+        if (u_debugChannel < 1.5) dbg = preWindow;
         else if (u_debugChannel < 2.5) dbg = windowed;
         else if (u_debugChannel < 3.5) dbg = vRim;
         else if (u_debugChannel < 4.5) dbg = vBoundary;
         else if (u_debugChannel < 5.5) dbg = ndl * 0.5 + 0.5;
         else if (u_debugChannel < 6.5) dbg = petal / 255.0;
-        else dbg = vAxisR;
+        else if (u_debugChannel < 7.5) dbg = vAxisR;
+        else dbg = rawLuma;
       }
 
       gl_FragColor = vec4(clamp(luma, 0.0, 1.0), plate * (1.0 / 15.0), clamp(dbg, 0.0, 1.0), 1.0);
