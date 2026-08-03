@@ -25,6 +25,7 @@ export default defineConfig({
           'webgl': [
             '/js/webgl/three-manager.ts',
             '/js/webgl/scene-controller.ts',
+            '/js/webgl/rose-mesh.ts',
             '/js/webgl/shaders/rose.ts',
             '/js/webgl/shaders/dither.ts',
             '/js/webgl/shaders/displacement.ts'

@@ -35,3 +35,10 @@ portfolio.tar.gz
 
 # Claude settings (optional - keep local settings private)
 .claude/settings.local.json
+
+# Blender bake intermediates (rose.blend itself IS committed)
+.bake/
+*.blend1
+
+# Playwright MCP scratch output
+.playwright-mcp/

@@ -27,6 +27,13 @@ declare global {
   }
 }
 
+/**
+ * How long the loader will hold for the rose mesh before revealing into void.
+ * Short enough that a slow connection doesn't stall the page, long enough that
+ * a normal one never shows an empty hero.
+ */
+const ROSE_REVEAL_BUDGET_MS = 1200;
+
 class Portfolio {
   threeManager: ThreeManager | null = null;
   sceneController: SceneController | null = null;
@@ -64,7 +71,7 @@ class Portfolio {
       }
     });
 
-    await loadingManager.waitForAssets(this.threeManager, contentReady);
+    await loadingManager.waitForAssets(this.threeManager, contentReady, this.roseRevealBudget());
     loadingManager.reveal();
 
     // Init UI modules -- collect dispose functions.
@@ -90,6 +97,24 @@ class Portfolio {
       emailDispose,
       chatDispose,
     );
+  }
+
+  /**
+   * A BOUNDED wait on the rose mesh, so a fast fetch doesn't let the bloom pop
+   * in just after the loader dismisses.
+   *
+   * Deliberately not the raw promise: waitForAssets races Promise.all against a
+   * 5s timeout, so handing it an unbounded fetch would stall the entire page
+   * reveal behind a hero asset on a slow connection. The catch matters too -- a
+   * rejection inside Promise.all short-circuits it, which would dismiss the
+   * loader early on exactly the failure where we least want surprises.
+   */
+  private roseRevealBudget(): Promise<unknown> {
+    if (!this.threeManager) return Promise.resolve();
+    return Promise.race([
+      this.threeManager.roseReady.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, ROSE_REVEAL_BUDGET_MS)),
+    ]);
   }
 
   initWebGL(isMobile: boolean, staticMode: boolean): void {

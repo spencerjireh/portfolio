@@ -1,11 +1,15 @@
 /**
  * Scene Controller
- * Drives the single rose: load trace, ambient rotation, scroll spin-up.
- * The bloom never changes shape after the trace -- scroll's only job is
+ * Drives the single rose: the load bloom, ambient rotation, scroll spin-up.
+ * The bloom never changes shape after it opens -- scroll's only job is
  * boosting the rotation.
+ *
+ * The mesh arrives asynchronously, so the controller starts in 'waiting' and
+ * renders void until it lands. If it never lands, void is the final state and
+ * the rest of the page is unaffected.
  */
 
-import { type RoseParams, SCROLL } from './rose-params';
+import { type RoseSpec, SCROLL } from './rose-params';
 import type { ThreeManager } from './three-manager';
 
 interface MousePos {
@@ -14,21 +18,22 @@ interface MousePos {
 }
 
 interface SceneControllerOptions {
-  /** Reduced motion: render a single settled frame, no trace, no rotation */
+  /** Reduced motion: render a single settled frame, no bloom, no rotation */
   staticMode?: boolean;
 }
 
-type TraceState = 'tracing' | 'settled';
+type RevealState = 'waiting' | 'blooming' | 'settled';
 
 export type RoseChangeSource = 'init';
 
 export interface RoseChangeDetail {
-  params: RoseParams;
+  spec: RoseSpec;
   source: RoseChangeSource;
-  isTracing: boolean;
+  /** True while the bloom is still opening; the caption stays dimmed until it isn't. */
+  isRevealing: boolean;
 }
 
-const TRACE_IN_DURATION = 2.6; // load trace, seconds (17π is a long journey)
+const BLOOM_IN_DURATION = 2.6; // furled bud to open flower, seconds
 // One revolution every ~4 minutes: ambient drift you sense rather than
 // watch; scroll boost stays the one kinetic moment
 const ROTATION_SPEED = 0.025; // rad/s
@@ -41,8 +46,8 @@ export class SceneController {
   threeManager: ThreeManager;
   staticMode: boolean;
 
-  // Trace state machine (load trace only; the rose never retraces)
-  private state: TraceState = 'tracing';
+  // Reveal state machine (load bloom only; the rose never re-blooms)
+  private state: RevealState = 'waiting';
   private stateStart: number = 0;
   private rotation: number = 0;
 
@@ -93,6 +98,39 @@ export class SceneController {
     this.setupMouseTracking();
     this.setupScrollTracking();
     this.setupVisibilityHandling();
+
+    // Armed once, here rather than in start(), because start() is also the
+    // mobile wake path and must stay idempotent.
+    this.threeManager.roseReady.then(
+      () => this.onRoseReady(),
+      (error) => {
+        // The hero stays void and the rest of the page is untouched. The
+        // caption never reveals, because it only reveals on a rosechange that
+        // will now never fire -- correct by construction.
+        console.error('[rose] mesh failed to load; hero will stay void', error);
+      },
+    );
+  }
+
+  /**
+   * The bloom has landed. Open it -- or, under reduced motion, just show it.
+   */
+  private onRoseReady(): void {
+    if (this.staticMode) {
+      this.state = 'settled';
+      this.applyProgress(1);
+      this.threeManager.setRotation(0);
+      this.threeManager.render();
+      this.dispatchRoseChange(this.threeManager.getRoseSpec(), 'init', false);
+      return;
+    }
+
+    this.state = 'blooming';
+    this.stateStart = Date.now();
+    this.applyProgress(0);
+    this.dispatchRoseChange(this.threeManager.getRoseSpec(), 'init', true);
+    // On mobile the loop may already have gone to sleep waiting for this.
+    this.wake();
   }
 
   /**
@@ -170,14 +208,19 @@ export class SceneController {
     return this.state === 'settled';
   }
 
-  get currentRose(): RoseParams {
-    return this.threeManager.getRoseParams();
+  get currentSpec(): RoseSpec {
+    return this.threeManager.getRoseSpec();
   }
 
-  private dispatchRoseChange(params: RoseParams, source: RoseChangeSource, isTracing: boolean): void {
+  /** True once a bloom actually exists on screen. */
+  get hasRose(): boolean {
+    return this.state !== 'waiting';
+  }
+
+  private dispatchRoseChange(spec: RoseSpec, source: RoseChangeSource, isRevealing: boolean): void {
     window.dispatchEvent(
       new CustomEvent<RoseChangeDetail>('rosechange', {
-        detail: { params, source, isTracing },
+        detail: { spec, source, isRevealing },
       }),
     );
   }
@@ -190,7 +233,7 @@ export class SceneController {
   }
 
   private applyProgress(p: number): void {
-    this.threeManager.setTraceProgress(p);
+    this.threeManager.setBloomProgress(p);
   }
 
   /**
@@ -203,12 +246,15 @@ export class SceneController {
     const elapsed = (now - this.stateStart) / 1000;
 
     switch (this.state) {
-      case 'tracing': {
-        const t = Math.min(elapsed / TRACE_IN_DURATION, 1);
+      case 'waiting':
+        // Nothing in the scene yet. The frame below still renders, and prints void.
+        break;
+      case 'blooming': {
+        const t = Math.min(elapsed / BLOOM_IN_DURATION, 1);
         this.applyProgress(easeInOutCubic(t));
         if (t >= 1) {
           this.state = 'settled';
-          this.dispatchRoseChange(this.threeManager.getRoseParams(), 'init', false);
+          this.dispatchRoseChange(this.threeManager.getRoseSpec(), 'init', false);
         }
         break;
       }
@@ -273,11 +319,10 @@ export class SceneController {
    */
   start(): void {
     if (this.staticMode) {
-      this.state = 'settled';
-      this.applyProgress(1);
+      // One frame now so the canvas isn't blank and firstFrameRendered resolves
+      // on the existing schedule. It prints void; onRoseReady paints the bloom.
       this.threeManager.setRotation(0);
       this.threeManager.render();
-      this.dispatchRoseChange(this.threeManager.getRoseParams(), 'init', false);
       return;
     }
 
@@ -285,11 +330,6 @@ export class SceneController {
 
     this.isAnimating = true;
     this.lastFrameTime = Date.now();
-    if (this.state === 'tracing' && this.stateStart === 0) {
-      this.stateStart = Date.now();
-      this.applyProgress(0);
-      this.dispatchRoseChange(this.threeManager.getRoseParams(), 'init', true);
-    }
 
     const animate = (): void => {
       if (!this.isAnimating) return;
@@ -331,4 +371,3 @@ export class SceneController {
     }
   }
 }
-

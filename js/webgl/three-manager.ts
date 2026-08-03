@@ -1,15 +1,20 @@
 /**
  * Three.js Manager
- * Renders the Nylander rose surface into a low-res target, then quantizes it
- * to bone-on-void stipple through an ordered Bayer 8x8 dither pass.
+ * Renders the sculpted rose specimen into a low-res target, then quantizes it
+ * to flat spot inks on void through an ordered Bayer 8x8 dither pass.
  * Two manual passes per frame -- no EffectComposer.
+ *
+ * The bloom arrives asynchronously from assets/rose.glb (see rose-mesh.ts). The
+ * scene renders immediately without it -- an empty roseScene prints pure void --
+ * so the first frame, and therefore the page reveal, never waits on the fetch.
  */
 
 import * as THREE from 'three';
-import { DEFAULT_ROSE, PRECESS, type RoseParams, WIND, gustEnvelope } from './rose-params';
+import { loadRoseAsset, type RoseAsset } from './rose-mesh';
+import { FALLBACK_SPEC, gustEnvelope, POSE, PRECESS, type RoseSpec, WIND } from './rose-params';
 import { displacementShader } from './shaders/displacement';
 import { createBayerTexture, createNeutralDisplacementTexture, ditherShader } from './shaders/dither';
-import { buildRoseGeometry, indicesPerThetaColumn, roseShader } from './shaders/rose';
+import { roseShader } from './shaders/rose';
 
 interface ThreeManagerConfig {
   canvas: HTMLCanvasElement;
@@ -20,29 +25,24 @@ interface ThreeManagerConfig {
 // reads identically on 1x and 3x displays.
 const DOT_SCALE = 2;
 
-// Specimen pose. NEGATIVE pitch tips the bloom's face toward the camera --
-// positive tips it away, showing the back of the outer whorl with the cup
-// pointing at the floor. Shallow, so the full spiral reads concentrically and
-// the furled eye stays visible. The small screen-space roll keeps the
-// silhouette off bilateral symmetry.
-export const TILT_X = -0.35;
-export const ROLL_Z = 0.14;
 const ROSE_SCALE = 0.62; // bloom world radius at fit-scale 1
 const ROSE_CENTER_NDC_X = 0.691; // center of the right 62% (0.382 + 0.618/2)
 const ROSE_SHIFT_Y = 0.05; // optical center sits a touch above geometric
-// Outermost reach of the bloom silhouette in spinGroup-local units; drives
-// the fit-scale so no petal crops as the disc turns.
-// Unchanged by the thetaMin cut from -2*PI to +PI: measured, the silhouette
-// width per unit of scale moved only 0.654 -> 0.664. The tail whorls were
-// narrow tapered slabs lying INSIDE the outer bloom, so removing them took
-// area out of the middle of the print, not reach off its edge. Compensating
-// with a bigger ROSE_SCALE was tried and printed the bloom 13% oversized,
-// into the nav column.
-const ROSE_EXTENT = 1.0;
+// Fallback silhouette reach, used only until the mesh lands. The real value is
+// baked into the glb (extras.rose.radialExtent) rather than measured by hand:
+// the bake normalizes the bloom, so this stopped being a magic number and
+// became a guarantee.
+const ROSE_EXTENT_FALLBACK = 1.0;
 const FIT_MARGIN = 0.94; // breathing room inside the tightest viewport constraint
 // Floor for narrow (mobile) viewports: a fully-fitted disc vanishes behind the
 // stacked cards, so let it bleed past the edges and peek through layout gaps
 const MIN_FIT_SCALE = 0.65;
+
+// glTF is Y-up, but the whole scene hierarchy assumes the bloom axis is +Z:
+// spinGroup.rotation.z is "spin about the disc normal" and ROLL_Z is a roll
+// about the view axis. Rx(+90 deg) maps +Y to +Z, so one rotation on the mesh
+// keeps every downstream transform's meaning intact.
+const GLTF_Y_UP_TO_Z_UP = Math.PI / 2;
 
 export class ThreeManager {
   canvas: HTMLCanvasElement;
@@ -55,12 +55,15 @@ export class ThreeManager {
   roseCamera: THREE.PerspectiveCamera;
   roseGroup: THREE.Group;
   spinGroup: THREE.Group;
-  roseMesh: THREE.Mesh;
+  /** Null until the baked mesh lands. Everything that touches it must guard. */
+  roseMesh: THREE.Mesh | null = null;
   roseMaterial: THREE.ShaderMaterial;
-  roseGeometry: THREE.BufferGeometry;
-  private readonly thetaSegs: number;
-  private readonly xSegs: number;
-  private currentRoseParams: RoseParams = DEFAULT_ROSE;
+  /** Resolves once the bloom is in the scene; rejects if the asset never arrives. */
+  readonly roseReady: Promise<void>;
+  private plateLUT: THREE.DataTexture | null = null;
+  private currentSpec: RoseSpec = FALLBACK_SPEC;
+  private radialExtent = ROSE_EXTENT_FALLBACK;
+  private axialExtent = 0;
 
   // Dither pass
   ditherScene: THREE.Scene;
@@ -126,38 +129,35 @@ export class ThreeManager {
 
     // --- Rose scene ---
     this.roseScene = new THREE.Scene();
-    this.roseScene.background = new THREE.Color(0x000000);
+    // No background, and a zero clear alpha, so the scene target clears to
+    // (0,0,0,0). The rose writes a=1, which makes .a an exact coverage mask for
+    // the probe's readback. Output is unchanged: the dither pass reads only .r,
+    // and an uncovered texel has luma 0, which never passes a Bayer threshold.
+    this.roseScene.background = null;
+    this.renderer.setClearAlpha(0);
     this.roseCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
     this.roseCamera.position.set(0, 0, 3);
 
-    // One mesh gets the whole budget now that the satellites are gone: fine
-    // enough that the engraved creases stay clean at full plate size
-    // xSegs went up with the reflex: the tip rolls through most of a right
-    // angle over the last half of the cross-section, and at 20 that curl
-    // faceted into a visible bevel instead of a roll.
-    this.thetaSegs = this.isMobile ? 512 : 1024;
-    this.xSegs = this.isMobile ? 16 : 28;
-    this.roseGeometry = buildRoseGeometry(this.thetaSegs, this.xSegs);
+    // Geometry arrives from the bake. Level of detail is baked too, so there is
+    // no longer a mobile/desktop mesh split -- the sculpt is budgeted well below
+    // what the old parametric grid cost on either.
     this.roseMaterial = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(roseShader.uniforms),
       vertexShader: roseShader.vertexShader,
       fragmentShader: roseShader.fragmentShader,
       side: THREE.DoubleSide,
     });
-    this.roseMesh = new THREE.Mesh(this.roseGeometry, this.roseMaterial);
-    // Apply the shape params so rose-params.ts is authoritative rather than
-    // shadowing the shader's defaults
-    this.setRoseParams(DEFAULT_ROSE);
     this.roseGroup = new THREE.Group();
     // ZYX so the Z roll applies after the X pitch -- a roll about the view
     // axis (silhouette attitude), not a spin offset about the disc normal
     this.roseGroup.rotation.order = 'ZYX';
-    this.roseGroup.rotation.set(TILT_X, 0, ROLL_Z);
+    this.roseGroup.rotation.set(POSE.TILT_X, 0, POSE.ROLL_Z);
     this.roseGroup.scale.setScalar(ROSE_SCALE);
     this.spinGroup = new THREE.Group();
-    this.spinGroup.add(this.roseMesh);
     this.roseGroup.add(this.spinGroup);
     this.roseScene.add(this.roseGroup);
+
+    this.roseReady = loadRoseAsset().then((asset) => this.attachRose(asset));
 
     // --- Dither pass ---
     this.ditherScene = new THREE.Scene();
@@ -305,28 +305,53 @@ export class ThreeManager {
   }
 
   /**
-   * Set the Nylander rose shape parameters (theta span, petal density, decay)
+   * Put the baked bloom in the scene. Called once, when the fetch resolves.
    */
-  setRoseParams(p: RoseParams): void {
-    const u = this.roseMaterial.uniforms;
-    u.u_thetaMin.value = p.thetaMin;
-    u.u_thetaMax.value = p.thetaMax;
-    u.u_petalDensity.value = p.density;
-    u.u_phiDecay.value = p.decay;
-    this.currentRoseParams = p;
+  private attachRose(asset: RoseAsset): void {
+    this.plateLUT = asset.plateLUT;
+    this.roseMaterial.uniforms.u_plateLUT.value = asset.plateLUT;
+    this.currentSpec = asset.spec;
+    this.radialExtent = asset.radialExtent;
+    this.axialExtent = asset.axialExtent;
+
+    const mesh = new THREE.Mesh(asset.geometry, this.roseMaterial);
+    // Mesh's constructor calls updateMorphTargets(), which reads
+    // geometry.morphAttributes -- so morphTargetInfluences is populated here
+    // without any help from the material.
+    mesh.rotation.x = GLTF_Y_UP_TO_Z_UP;
+    // One always-onscreen object whose vertices the morph and the breeze push
+    // outside any bounding volume we could compute. Culling it is pure risk.
+    mesh.frustumCulled = false;
+    this.spinGroup.add(mesh);
+    this.roseMesh = mesh;
+
+    // Start furled: the reveal opens it. Without this the bloom would pop in
+    // fully open for one frame before the controller takes over.
+    this.setBloomProgress(0);
+
+    // The fit solve needs the real extents, which only exist now.
+    this.applyFit();
+    if (this.hasRenderedFirstFrame) this.render();
   }
 
-  getRoseParams(): RoseParams {
-    return this.currentRoseParams;
+  getRoseSpec(): RoseSpec {
+    return this.currentSpec;
   }
 
   /**
-   * Trace progress in [0, 1] -- maps to drawRange over theta columns so the
-   * curve draws (or undraws) petal by petal.
+   * Bloom progress in [0, 1]: 0 is the furled bud, 1 the open flower.
+   *
+   * Replaces the old center-out drawRange trace, which depended on the index
+   * buffer being emitted in theta-column order -- a property a sculpted mesh
+   * has no reason to have. A flower opening is also the better image.
    */
-  setTraceProgress(p: number): void {
-    const columns = Math.floor(Math.max(0, Math.min(1, p)) * this.thetaSegs);
-    this.roseGeometry.setDrawRange(0, columns * indicesPerThetaColumn(this.xSegs));
+  setBloomProgress(p: number): void {
+    const t = Math.max(0, Math.min(1, p));
+    if (this.roseMesh?.morphTargetInfluences) {
+      this.roseMesh.morphTargetInfluences[0] = 1 - t;
+    }
+    // Gates the breeze: a bud has nothing loose to flutter.
+    this.roseMaterial.uniforms.u_bloom.value = t;
   }
 
   /**
@@ -350,7 +375,7 @@ export class ThreeManager {
     // camera shaking rather than the flower being pushed.
     const nod = gustEnvelope(elapsedS - WIND.NOD_LAG_S) * WIND.NOD;
 
-    this.roseGroup.rotation.x = TILT_X + PRECESS.AMPLITUDE * Math.sin(phase) + nod;
+    this.roseGroup.rotation.x = POSE.TILT_X + PRECESS.AMPLITUDE * Math.sin(phase) + nod;
     this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase) + nod * 0.6;
   }
 
@@ -400,6 +425,27 @@ export class ThreeManager {
 
     this.roseCamera.aspect = width / height;
     this.roseCamera.updateProjectionMatrix();
+    this.applyFit();
+
+    this.displacementMaterial.uniforms.u_resolution.value.set(width, height);
+
+    // resize() reallocates the scene target, which leaves the canvas blank
+    // until something repaints. The animation loop covers that on desktop, but
+    // under reduced motion (one frame, no loop) and on mobile after the
+    // demand-render sleep there is nothing to cover it.
+    if (this.hasRenderedFirstFrame) this.render();
+  }
+
+  /**
+   * Anchor and scale the bloom so the full rotating specimen stays inside the
+   * viewport -- a cropped bloom means petals sliding off-screen every
+   * revolution. Called from resize(), and again once the mesh lands with its
+   * real extents.
+   */
+  private applyFit(): void {
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    if (width === 0 || height === 0) return;
 
     // Center the bloom horizontally in the right 62% of the viewport.
     // On narrow (mobile) viewports the column layout stacks, so center instead.
@@ -408,32 +454,39 @@ export class ThreeManager {
     this.roseGroup.position.x = (centerNdcX * 2 - 1) * halfW;
     this.roseGroup.position.y = ROSE_SHIFT_Y;
 
-    // Fit-scale so the FULL rotating disc stays inside the viewport: a
-    // cropped disc means petals sliding off-screen every revolution. The
-    // binding constraints are the right edge and the top of the tilted disc
-    // (its near half leans toward the camera and magnifies in perspective).
-    const rWorld = ROSE_EXTENT * ROSE_SCALE;
+    const rRadial = this.radialExtent * ROSE_SCALE;
+    const rAxial = this.axialExtent * ROSE_SCALE;
     const dist = this.roseCamera.position.z;
     const roomX = halfW - this.roseGroup.position.x;
     // Budget for the steepest pose the precession reaches, not the base tilt,
     // plus the gust nod stacked on top of it
-    const pitch = Math.abs(TILT_X) + PRECESS.AMPLITUDE + WIND.NOD;
+    const pitch = Math.abs(POSE.TILT_X) + PRECESS.AMPLITUDE + WIND.NOD;
+
+    // The old solve treated the bloom as a zero-thickness disc, which was fair
+    // for a flat parametric rosette. A sculpted bloom seen three-quarter has
+    // real depth along its axis: tilting it swings that depth into both the
+    // vertical silhouette and the distance to the camera. Both terms vanish at
+    // rAxial = 0, so this is a strict generalization of what was here before.
+    const halfHeight = rRadial * Math.cos(pitch) + rAxial * Math.sin(pitch);
+    const nearZ = rRadial * Math.sin(pitch) + rAxial * Math.cos(pitch);
     // The half leaning toward the camera magnifies in perspective; the far
     // half foreshortens. Precession swaps which is which, so both edges get
     // the near-half budget.
-    const nearExtent = ((rWorld * Math.cos(pitch)) / (dist - rWorld * Math.sin(pitch))) * dist;
+    const nearExtent = (halfHeight * dist) / Math.max(dist - nearZ, 0.1);
+
     const fitScale = Math.max(
       MIN_FIT_SCALE,
       Math.min(
         1,
-        (FIT_MARGIN * roomX) / rWorld,
+        // Horizontal still uses the raw radial reach -- slightly optimistic now
+        // that the calyx adds depth, but it preserves the tuning of
+        // ROSE_CENTER_NDC_X. Revisit only if a sepal clips the nav column.
+        (FIT_MARGIN * roomX) / rRadial,
         (FIT_MARGIN * (halfH - ROSE_SHIFT_Y)) / nearExtent,
         (FIT_MARGIN * (halfH + ROSE_SHIFT_Y)) / nearExtent,
       ),
     );
     this.roseGroup.scale.setScalar(ROSE_SCALE * fitScale);
-
-    this.displacementMaterial.uniforms.u_resolution.value.set(width, height);
   }
 
   /**
@@ -484,8 +537,9 @@ export class ThreeManager {
    * Clean up resources
    */
   dispose(): void {
-    this.roseGeometry.dispose();
+    this.roseMesh?.geometry.dispose();
     this.roseMaterial.dispose();
+    this.plateLUT?.dispose();
     this.ditherMesh.geometry.dispose();
     this.ditherMaterial.dispose();
     this.bayerTexture.dispose();
@@ -502,4 +556,3 @@ export class ThreeManager {
     this.renderer.dispose();
   }
 }
-

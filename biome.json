@@ -24,6 +24,6 @@
     }
   },
   "files": {
-    "includes": ["js/**"]
+    "includes": ["js/**", "scripts/**/*.mjs"]
   }
 }

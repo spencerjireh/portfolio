@@ -8,3 +8,9 @@ dist
 .idea
 *.md
 README.md
+
+# Blender sources. The image only needs the baked assets/rose.glb, which is a
+# committed artifact -- `npm run bake` never runs in the Docker build.
+*.blend
+*.blend1
+.bake

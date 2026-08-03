@@ -11,7 +11,7 @@
  */
 
 import * as THREE from 'three';
-import { INK_MADDER, INK_ROSE } from '../rose-params';
+import { INK_MADDER, INK_ROSE, INK_SAGE } from '../rose-params';
 
 export const ditherShader = {
   uniforms: {
@@ -21,11 +21,12 @@ export const ditherShader = {
     u_boneColor: { value: new THREE.Vector3(0.953, 0.941, 0.91) },
     u_voidColor: { value: new THREE.Vector3(0.024, 0.027, 0.031) },
     // Plate inks. The index is the PETAL's plate, not a tonal band: 0 = rose,
-    // 1 = madder, 2 = bone (which falls through to u_boneColor). Every petal
-    // prints in exactly one of these edge to edge, and the Bayer density below
-    // carries its shading.
+    // 1 = madder, 2 = sage, 3 = bone (which falls through to u_boneColor).
+    // Every petal prints in exactly one of these edge to edge, and the Bayer
+    // density below carries its shading.
     u_ink0: { value: new THREE.Vector3(...INK_ROSE) },
     u_ink1: { value: new THREE.Vector3(...INK_MADDER) },
+    u_ink2: { value: new THREE.Vector3(...INK_SAGE) },
     // Stretch: cursor shimmer via displacement buffer (no-op at strength 0)
     tDisplacement: { value: null as THREE.Texture | null },
     u_shimmerStrength: { value: 0.0 },
@@ -52,6 +53,7 @@ export const ditherShader = {
     uniform vec3 u_voidColor;
     uniform vec3 u_ink0;
     uniform vec3 u_ink1;
+    uniform vec3 u_ink2;
     uniform sampler2D tDisplacement;
     uniform float u_shimmerStrength;
     uniform vec4 u_voidRect;
@@ -70,13 +72,14 @@ export const ditherShader = {
       vec2 c = clamp(p, u_voidRect.xy * u_lowResolution, u_voidRect.zw * u_lowResolution);
       luma *= smoothstep(0.0, u_voidFeather, length(p - c));
 
-      // Plate select via step/mix chain: GLSL ES 1.0 forbids indexing a
-      // uniform array with a texture-derived value, so no palette array here.
-      // Plate 2 (the majority) falls through to bone.
+      // Plate select via a step/mix chain: four taps, branchless, and cheaper
+      // than the equivalent conditional. Bone is last so any out-of-range index
+      // degrades to the majority plate rather than to an accent ink.
       float idx = floor(scene.g * 15.0 + 0.5);
       vec3 ink = u_ink0;
       ink = mix(ink, u_ink1, step(0.5, idx));
-      ink = mix(ink, u_boneColor, step(1.5, idx));
+      ink = mix(ink, u_ink2, step(1.5, idx));
+      ink = mix(ink, u_boneColor, step(2.5, idx));
 
       // Each low-res texel maps to exactly one Bayer cell (Repeat wrapping tiles it)
       float threshold = texture2D(tBayer, (vUv * u_lowResolution) / 8.0).r;
@@ -125,4 +128,3 @@ export function createNeutralDisplacementTexture(): THREE.DataTexture {
   texture.needsUpdate = true;
   return texture;
 }
-

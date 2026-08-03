@@ -1,80 +1,85 @@
 /**
- * Nylander rose shape parameters for the single specimen bloom.
- * Lives in its own module so three-manager and scene-controller can both
- * import it without circular dependencies.
+ * Constants for the sculpted rose specimen.
+ *
+ * Lives in its own module so three-manager, scene-controller, the loader and the
+ * caption UI can all import it without circular dependencies. Shape now comes
+ * from rose.blend via `npm run bake` -- see docs/rose-spec.md -- so what remains
+ * here is pose, palette, and motion.
  */
-
-const PI = Math.PI;
-
-export interface RoseParams {
-  /** Identity for change detection ('hero') */
-  id: string;
-  /** Outer end of the spiral (radians) */
-  thetaMin: number;
-  /** Inner furled end of the spiral (radians) */
-  thetaMax: number;
-  /** Petal scallops per 2π of theta (Nylander's 3.6) */
-  density: number;
-  /** C in phi = ½π·e^(−θ/Cπ); larger = flatter, more open bloom */
-  decay: number;
-  /** Monograph plate reference shown in the caption */
-  plate: string;
-}
 
 /**
- * The one permanent rose: Nylander's original figures. The bouquet had
- * compressed these into a compact mound center (13π, d=2.4) that read as a
- * gray dome once it stood alone -- the full spiral is what gives a solo
- * specimen its petal structure.
- * These must stay in sync with roseShader's default uniforms; ThreeManager
- * applies them at construction so this file is the one place they live.
- *
- * thetaMin is +PI, not Nylander's -2*PI. Below 0 the strip narrows to nothing
- * while still splaying outward, so those surfaces genuinely intersect the
- * whorls inside them. Under the old tone-keyed print a smooth gradient blended
- * them in and they were invisible; now that each petal holds one flat ink they
- * read as foreign blades clipping through the bloom. Cutting the tail costs
- * about two outer whorls, which ROSE_EXTENT/ROSE_SCALE compensate for.
+ * Caption content, authored in Blender and carried through the bake in the
+ * glTF extras. The bloom's geometry no longer comes from a formula, so there is
+ * no equation to print; the plate line is the user's own.
  */
-export const HERO_ROSE: RoseParams = {
-  id: 'hero',
-  thetaMin: PI,
-  thetaMax: 15 * PI,
-  density: 3.6,
-  decay: 8,
-  plate: 'PL. I',
-};
+export interface RoseSpec {
+  /** Monograph plate reference, e.g. 'PL. I' */
+  plate: string;
+  /** Species line shown above the plate mark */
+  caption: string;
+}
 
-export const DEFAULT_ROSE: RoseParams = HERO_ROSE;
+/** Shown if the mesh never lands. The caption only reveals once a rose exists, so this is belt-and-braces. */
+export const FALLBACK_SPEC: RoseSpec = {
+  plate: 'PL. I',
+  caption: 'Rosa × odorata',
+};
 
 /**
  * Spot inks, raw sRGB components /255. Chosen light enough to survive
  * quantization against the void.
  *
- * Three inks only. The print used to carry six (sage, indigo, ochre, plum,
- * madder, bone) because ink was keyed to TONE -- and spread across a tonal
- * ramp those six read as a rainbow, with the green landing as an olive stain
- * on whichever petals happened to be darkest. Ink is now keyed to PETAL
- * IDENTITY, which leaves hue choices nowhere to hide: a flat plate per petal
- * means every color present is a deliberate one.
+ * Four inks. Ink is keyed to PETAL IDENTITY, not to tone: each petal prints in
+ * one flat ink edge to edge and the Bayer dot density alone shades it. That is
+ * the constraint that makes a hue choice safe. The print carried six inks once,
+ * keyed to tone, and spread across a tonal ramp they read as a rainbow -- the
+ * green in particular landed as an olive stain on whichever petals happened to
+ * be darkest, because the plate boundaries were contour lines of luma running
+ * ACROSS forms.
+ *
+ * Sage is the return of a green on those terms: confined to the calyx, low
+ * chroma, and unable to leak onto a petal because the petal owns its plate.
  */
 export const INK_ROSE = [0.808, 0.576, 0.518] as const; // #CE9384
 export const INK_MADDER = [0.753, 0.42, 0.357] as const; // #C06B5B
+export const INK_SAGE = [0.639, 0.682, 0.584] as const; // #A3AE95
 
 /**
- * Plate separation: each petal prints in ONE flat ink edge to edge, chosen by
- * where the petal sits along the spiral, and the Bayer dot density alone
- * carries its shading -- a chromolithograph stone, not a tonal separation.
- * Plate 0 = rose, 1 = madder, 2 = bone; index order must match the dither
- * shader's decode chain.
+ * Plate separation: each island prints in ONE flat ink, assigned BY HAND via
+ * Blender material slots and baked into the mesh -- a chromolithograph stone,
+ * not a tonal separation.
  *
- * Bone is the dominant plate by a wide margin (~70% of printed area), with the
- * two warm inks as accents on a minority of petals. See u_plateRose /
- * u_plateMadder in the rose shader for the thresholds, which are solved off a
- * MEASURED area CDF -- visible area along the spiral is nothing like uniform,
- * so plausible-looking edges collapse the print onto one plate.
+ * Index order must match the dither shader's decode chain:
+ * 0 = rose, 1 = madder, 2 = sage, 3 = bone.
+ *
+ * Bone is the dominant plate by a wide margin, with the warm inks as accents on
+ * a minority of petals and sage on the calyx. There are no thresholds to solve
+ * any more: the old station-based edges were fitted to a measured area CDF and
+ * were violently sensitive (0.404 -> 0.406 swung bone coverage 71% -> 57%).
+ * Composition is now a modelling decision.
  */
-export const PLATE_COUNT = 3;
+export const PLATE_COUNT = 4;
+
+/**
+ * Specimen pose.
+ *
+ * TILT_X is NEGATIVE to tip the bloom's face toward the camera. The old
+ * parametric rose sat shallow (-0.35) because it was a flat rosette with
+ * nothing underneath worth showing. The sculpt has a calyx and receptacle, so
+ * the pose opens up to three-quarter and fans the sepals below the outer whorl.
+ *
+ * PROVISIONAL: the exact angle can only be set against the real mesh. It is
+ * coupled -- raising |TILT_X| raises the worst-case pitch in the fit solve,
+ * which raises nearExtent, which SHRINKS fitScale. The bloom gets smaller as
+ * you tilt it, so TILT_X, ROSE_SCALE, ROSE_CENTER_NDC_X and ROSE_SHIFT_Y have
+ * to be tuned as one group.
+ *
+ * The small screen-space roll keeps the silhouette off bilateral symmetry.
+ */
+export const POSE = {
+  TILT_X: -0.85,
+  ROLL_Z: 0.14,
+} as const;
 
 /** Scroll -> rotation boost, the one kinetic moment in the piece. */
 export const SCROLL = {
@@ -101,6 +106,10 @@ export const PRECESS = {
  * bloom nods a beat AFTER the petals start moving, which is the part that
  * reads as air rather than wobble. Tuned to "barely there": peak rim travel
  * is about two dither dots.
+ *
+ * AMPLITUDE keeps its meaning across the geometry swap because the bake
+ * normalizes the bloom's radius and ROSE_SCALE is unchanged -- world units per
+ * dot are the same as they were.
  */
 export const WIND = {
   /** Rim travel at full gust, world units (~2 dots at the current fit scale) */

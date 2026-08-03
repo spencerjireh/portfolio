@@ -1,11 +1,14 @@
 /**
  * Rose Caption
  * Plate line for the rose (bottom-left, desktop only via CSS). Set once from
- * 'rosechange' when the load trace finishes; the specimen never changes after
- * that, so there is nothing to announce.
+ * 'rosechange' when the bloom finishes opening; the specimen never changes
+ * after that, so there is nothing to announce.
+ *
+ * The caption only ever reveals in response to a rosechange, so if the mesh
+ * fails to load it stays hidden rather than captioning an empty hero.
  */
 
-import type { RoseParams } from '../webgl/rose-params';
+import type { RoseSpec } from '../webgl/rose-params';
 import type { RoseChangeDetail, SceneController } from '../webgl/scene-controller';
 
 interface RoseCaptionDeps {
@@ -14,19 +17,19 @@ interface RoseCaptionDeps {
 
 export function initRoseCaption(deps: RoseCaptionDeps): () => void {
   const caption = document.querySelector<HTMLElement>('[data-rose-caption]');
-  const equationEl = document.querySelector<HTMLElement>('[data-rose-equation]');
+  const speciesEl = document.querySelector<HTMLElement>('[data-rose-species]');
   const labelEl = document.querySelector<HTMLElement>('[data-rose-label]');
 
-  if (!caption || !equationEl || !labelEl) return () => {};
+  if (!caption || !speciesEl || !labelEl) return () => {};
 
   const ac = new AbortController();
 
-  let params: RoseParams | null = deps.sceneController?.currentRose ?? null;
+  let spec: RoseSpec | null = deps.sceneController?.currentSpec ?? null;
 
   const setText = (): void => {
-    if (!params) return;
-    equationEl.textContent = `φ = ½π·e^(−θ/${params.decay}π)`;
-    labelEl.textContent = `ROSA · ${params.plate}`;
+    if (!spec) return;
+    speciesEl.textContent = spec.caption;
+    labelEl.textContent = `ROSA · ${spec.plate}`;
   };
 
   // Seed from current state -- the settle event may have fired before this
@@ -39,10 +42,10 @@ export function initRoseCaption(deps: RoseCaptionDeps): () => void {
   window.addEventListener(
     'rosechange',
     ((e: CustomEvent<RoseChangeDetail>) => {
-      params = e.detail.params;
+      spec = e.detail.spec;
       setText();
 
-      if (e.detail.isTracing) {
+      if (e.detail.isRevealing) {
         caption.classList.add('is-transitioning');
       } else {
         caption.classList.remove('is-transitioning');
