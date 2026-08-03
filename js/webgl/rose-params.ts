@@ -77,7 +77,10 @@ export const PLATE_COUNT = 4;
  * The small screen-space roll keeps the silhouette off bilateral symmetry.
  */
 export const POSE = {
-  TILT_X: -0.85,
+  // -0.55 measured against the generated bloom. -0.85 was tried and looks down
+  // INTO the flower, splaying the heart across the silhouette; shallower keeps
+  // the whorls concentric while still fanning the sepals below the outer petals.
+  TILT_X: -0.55,
   ROLL_Z: 0.14,
 } as const;
 

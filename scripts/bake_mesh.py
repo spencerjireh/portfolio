@@ -252,10 +252,15 @@ def both_poses(obj, keys):
             f"the two poses have different vertex counts ({pos_open.shape[0]} open, "
             f"{pos_furled.shape[0]} furled). {hint}"
         )
-    if topo_furled["tris"].shape != topo["tris"].shape or not np.array_equal(topo_furled["tris"], topo["tris"]):
-        fail(f"the two poses triangulate differently, so vertex correspondence is broken. {hint}")
     if topo_furled["edges"].shape != topo["edges"].shape or not np.array_equal(topo_furled["edges"], topo["edges"]):
         fail(f"the two poses have different edge topology, so vertex correspondence is broken. {hint}")
+
+    # Deliberately NOT compared: loop_triangles. Blender splits each quad along
+    # its shorter diagonal, so the same quad can triangulate differently in the
+    # two poses purely because the vertices moved. That is harmless -- the index
+    # buffer is taken from the open pose alone and the morph delta is per-vertex,
+    # so the diagonal choice never enters the correspondence. Edges are the real
+    # topology signal, and a modifier that actually rewrites topology moves those.
 
     return pos_open, pos_furled, topo
 

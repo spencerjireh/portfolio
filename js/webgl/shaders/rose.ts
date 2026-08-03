@@ -48,15 +48,21 @@ export const roseShader = {
     // so the petal faces catch light and the recesses fall away
     u_lightDir: { value: new THREE.Vector3(-0.35, 0.5, 0.79).normalize() },
     u_ambient: { value: 0.3 },
-    u_diffuse: { value: 0.55 },
-    u_fill: { value: 0.45 },
+    // Diffuse up and fill down relative to the parametric era: a sculpt has real
+    // occlusion, so the wrap term was flattening petals the geometry had already
+    // separated.
+    u_diffuse: { value: 0.62 },
+    u_fill: { value: 0.3 },
     u_rimStrength: { value: 0.12 },
 
     // Depth tone: view-space z of the bloom center, and luma gained per world
     // unit in front of it. Lambert alone gives near-identical values to stacked
     // petals at the same angle, so without this the layering flattens.
+    // Nearly tripled for the mesh -- with ~35 overlapping petals this is the
+    // term doing the most work to make the bloom read as layers rather than one
+    // murky field, and at 0.3 it was far too weak to separate them.
     u_depthRef: { value: -3.0 },
-    u_depthLift: { value: 0.3 },
+    u_depthLift: { value: 0.85 },
 
     // Engraved crease, keyed to distance from the petal's own boundary. On the
     // old fused surface this could only find the seam between scallops; with
@@ -76,19 +82,19 @@ export const roseShader = {
     // is shaping the dot-density curve within a petal, so it is wide and
     // near-linear.
     //
-    // PROVISIONAL -- measured against the placeholder mesh, not a sculpt.
-    // Re-solve after the first real bake: __rose.debug(1); __rose.measure()
-    // and take the reported P2/P98.
+    // Measured against the generated bloom (scripts/make_rose_blend.py).
+    // RE-SOLVE AFTER ANY CHANGE TO THE MESH OR THE SHADING TERMS ABOVE:
+    //   __rose.debug(1); __rose.measure()
+    // and take the reported P2/P98. This window is worth almost nothing carried
+    // across a geometry change, and getting it wrong is invisible in review.
     //
-    // The previous values (0.08 / 0.40) were fitted to the parametric surface,
-    // whose luma topped out near 0.51. A mesh lands the same shading terms in
-    // [0.51, 1.0], entirely ABOVE that old white point, so every petal face
-    // saturated to flat unbroken ink -- measured at 40% of printed area with no
-    // halftone at all. Fitting the window to the actual distribution took that
-    // to 2% and cost nothing else. Worth remembering that this failure is
-    // invisible in code review and obvious in one readback.
-    u_toneBlack: { value: 0.51 },
-    u_toneWhite: { value: 1.0 },
+    // Both failure directions have now been seen for real. Fitted to the old
+    // parametric surface (0.08/0.40) the window sat BELOW a mesh's distribution
+    // and 40% of the print saturated to flat unbroken ink. Fitted to the
+    // placeholder (0.51/1.00) it sat ABOVE this bloom's and 85% crushed to the
+    // shadow floor -- a dark blob. Both looked like "the geometry is wrong".
+    u_toneBlack: { value: 0.09 },
+    u_toneWhite: { value: 0.83 },
     u_toneGamma: { value: 0.9 },
 
     // Engraved outline: near-silhouette darkening, applied last so it draws thin
