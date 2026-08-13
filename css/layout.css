@@ -18,9 +18,6 @@
     /* The register gutter: sized for "Fig. 01", the longest mark it carries
        now that the chronology sets start years rather than full spans. */
     --register-gutter: 4.2rem;
-
-    /* How far the second sheet laps over the first */
-    --sheet-lap: 24px;
   }
 
   @media (min-width: 640px) {
@@ -125,23 +122,37 @@
   }
 
   /* ========================================
-     THE SECOND SHEET
-     Desktop: laid over the leaf's right edge.
-     Below that: a full sheet from the foot.
+     THE RECORD — ONE MARKUP, TWO PRESENTATIONS
 
-     A column stack: runner, then the scrolling
-     text, then the catchword at the foot. Only
-     the middle band scrolls, so the running
-     head and the catchword stay put.
+     Desktop: the PLATE LEGEND. The rose is lifted
+     off the table and the record is set in the
+     void where it stood — bone type on the press
+     table, no sheet under it.
+
+     Below 1024px there is no void to print into
+     (the leaf covers the table, and there is no
+     hover), so the same markup stays the second
+     sheet it has always been: a full bone leaf
+     from the foot, behaving as a modal.
+
+     The two presentations differ only in these
+     three inks and the geometry below. Every
+     rule in components.css draws with them, so
+     neither breakpoint has its own type stack.
      ======================================== */
   .detail-panel {
+    --panel-paper: var(--bone);
+    --panel-ink: var(--ink);
+    /* What a compact mark's type turns when it inverts */
+    --panel-invert: var(--bone);
+
     position: fixed;
     inset: 0;
     z-index: 20;
     display: flex;
     flex-direction: column;
-    background: var(--bone);
-    color: var(--ink);
+    background: var(--panel-paper);
+    color: var(--panel-ink);
     padding: var(--space-5) var(--space-4) var(--space-4);
   }
 
@@ -153,12 +164,35 @@
 
   @media (min-width: 1024px) {
     .detail-panel {
+      /* Set on the table, not on paper: the legend prints in bone directly
+         on the void, and a mark that inverts goes bone-block/void-type. */
+      --panel-paper: transparent;
+      --panel-ink: var(--bone);
+      --panel-invert: var(--void);
+
+      /* The whole void, clear of the leaf. The legend does not lap the sheet
+         the way the old panel did — it stands where the plate stood. */
       inset: var(--frame-size) var(--frame-size) var(--frame-size) auto;
-      left: calc(var(--frame-size) + var(--sheet-w) - var(--sheet-lap));
-      /* A sheet has a size. Past this the table simply shows more of itself,
-         rather than the text stretching to fill the display. */
-      max-width: 62rem;
-      box-shadow: var(--shadow-sheet);
+      left: calc(var(--frame-size) + var(--sheet-w) + var(--space-5));
+      /* No padding at the head: the legend's left edge IS the text's left edge.
+         The right clears the 48px chat tab, which sits in that corner of the
+         table at a higher layer and would otherwise print over the apparatus —
+         and no more than that, because every pixel here comes off the measure. */
+      padding: var(--space-4) var(--space-6) var(--space-4) 0;
+
+      /* The legend's BOX spans the whole void, but the legend is not a sheet
+         lying there — it is type printed on the table. So the box catches
+         nothing and the type catches everything (below).
+
+         Without this the void stops being void: resting the pointer on a bare
+         corner counts as resting on the panel, which cancels the settle, and
+         the legend can then only be dismissed by going back to the leaf. The
+         reader's own instinct — look away, and it puts itself down — dies with
+         it. The words hold the reader's place; bare table does not. */
+      pointer-events: none;
+      /* No max-width: the void is the measure. `.panel-main` caps the text. */
+      max-width: none;
+      box-shadow: none;
     }
   }
 
@@ -175,18 +209,47 @@
   }
 
   @media (min-width: 1024px) {
+    /* On the table the two columns divide the whole void between them, and the
+       apparatus is sized as a SHARE rather than a fixed 13rem. Fixed, it took
+       the same 234px out of a 716px void as out of a 860px one, which starved
+       the measure exactly where the void was already tightest — 39 characters
+       at 1280x800, a newspaper column. As a share both shrink together and the
+       text keeps roughly 48 characters at the narrowest desktop. */
     .panel-columns {
-      grid-template-columns: minmax(0, 1fr) minmax(10rem, 13rem);
-      gap: var(--space-8);
+      grid-template-columns: minmax(0, 1fr) minmax(9rem, 0.4fr);
+      gap: var(--space-6);
+    }
+
+    /* The type itself, and only the type. `pointer-events` inherits, so these
+       re-arm their own subtrees — the marks, the links, the stock list — while
+       the space between and below the columns stays bare table.
+
+       The scroll region is deliberately NOT listed: a wheel over the text still
+       scrolls it, because the event finds the scrollable ancestor regardless of
+       whether that ancestor takes pointer events itself. */
+    .panel-runner,
+    .panel-header,
+    .panel-main,
+    .panel-side,
+    .panel-catchword {
+      pointer-events: auto;
     }
   }
 
-  /* The second sheet carries the same plate mark as the first */
+  /* The second sheet carries the same plate mark as the first. The legend does
+     not: a plate mark is the bite of a plate into paper, and the legend is set
+     on the bare table with no sheet under it to bite. */
   .detail-panel::before {
     content: '';
     position: absolute;
     inset: var(--plate-inset);
-    border: 1px solid var(--ink);
+    border: 1px solid var(--panel-ink);
     pointer-events: none;
+  }
+
+  @media (min-width: 1024px) {
+    .detail-panel::before {
+      content: none;
+    }
   }
 }

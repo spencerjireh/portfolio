@@ -406,6 +406,26 @@ export class ThreeManager {
   }
 
   /**
+   * How much ink the plate carries, in [0, 1]. 1 is the full print, 0 a bare
+   * table. See u_printDensity in shaders/dither.ts for why this screens rather
+   * than fades.
+   *
+   * Returns whether the value actually moved, so the caller can skip a render
+   * on a demand-rendered (mobile) loop that is otherwise asleep.
+   */
+  setPrintDensity(d: number): boolean {
+    const next = Math.max(0, Math.min(1, d));
+    const uniform = this.ditherMaterial.uniforms.u_printDensity;
+    if (uniform.value === next) return false;
+    uniform.value = next;
+    return true;
+  }
+
+  getPrintDensity(): number {
+    return this.ditherMaterial.uniforms.u_printDensity.value as number;
+  }
+
+  /**
    * Bloom progress in [0, 1]: 0 is the furled bud, 1 the open flower.
    *
    * Replaces the old center-out drawRange trace, which depended on the index

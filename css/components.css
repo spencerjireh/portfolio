@@ -47,6 +47,13 @@
       opacity: 0.6;
       transform: translateY(0);
     }
+
+    /* The caption names the specimen on the table. Once a record is up, the
+       legend's own cultivar line names it instead — two plate lines in the
+       void would be the table captioning itself twice. */
+    body:has(.detail-panel.is-visible) .rose-caption.is-visible {
+      opacity: 0;
+    }
   }
 
   .rose-caption.is-transitioning {
@@ -143,6 +150,8 @@
     font-size: var(--text-xs);
     line-height: 1.45;
     letter-spacing: 0.01em;
+    /* Anchors the manicule, which hangs off this mark rather than off the row */
+    position: relative;
   }
 
   /* Entry and qualifier set on one line, the way a catalogue sets them, and
@@ -197,19 +206,72 @@
      FE0E forces text presentation. Without it the glyph renders as a colour
      emoji on some platforms, which would put the only colour on the sheet in
      the gutter, on the one mark that is meant to be ink. */
-  .register-trigger::before {
+  .register-mark::before {
     content: '\261E\FE0E';
     position: absolute;
-    inset-inline-start: -0.05em;
-    inset-block-start: 2px;
+
+    /* A hand points AT something, so it hangs off the mark it points at rather
+       than off the row that contains it. That single choice settles both axes:
+
+       Vertically, the mark is one line tall however many lines the entry's body
+       wraps to — the grid aligns them on a baseline and does not stretch it —
+       so centring on the mark lands on the year or the figure number, and on a
+       two-line entry that is its first line. Centred on the ROW instead, the
+       hand drifted to the middle of the whole box and pointed between the lines.
+
+       Horizontally, sitting the right edge against the mark's left edge puts
+       the glyph in the 1.5em reserve the row's padding already cuts for it.
+       The glyph is a full em wide in a 27px reserve, so 0.25em of clearance
+       here leaves it 4.5px either side — measured, not guessed. It used to hang
+       at -0.05em, outside the reserve entirely, which read fine while nothing
+       was drawn around it and put the fingertips through the rule once the
+       pinned entry was boxed. */
+    inset-inline-end: 100%;
+    margin-inline-end: 0.25em;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+
+    /* Stated, not inherited. Neither shipped face carries U+261E, so the glyph
+       always comes from the browser's fallback — and WHICH fallback depends on
+       the family that was declared. Hanging off the mark put the manicule on
+       the Courier stack, whose fallback cut it to a 0.6em monospace advance:
+       measurably 10.8px against the serif stack's 18px, and it read as small
+       and thin. The mark is set in Courier; the hand pointing at it is not. */
+    font-family: var(--font-serif);
     font-size: var(--text-base);
-    line-height: 1.3;
+    line-height: 1;
     color: var(--ink);
     opacity: 0;
     transition: opacity var(--transition-fast);
   }
 
-  .register-row.is-active .register-trigger::before {
+  .register-row.is-active .register-mark::before {
+    opacity: 1;
+  }
+
+  /* The box around the pinned entry.
+     The manicule marks the reader's place, but a single small glyph in a
+     gutter of nine rows is easy to lose — especially now that the record it
+     opens is set out on the table rather than beside the row. The rule closes
+     the entry off as a boxed catalogue item, so the place is legible from the
+     shape of the row and not only from the mark in front of it.
+
+     Drawn as a pseudo-element for the same reason the block rules and the
+     plate mark are: a real border would add its width to every row in the
+     register, and the whole point of a mark is that it costs the unmarked
+     rows nothing. The rule sits inside the trigger's own padding, so it
+     encloses the manicule and the register mark alike. */
+  .register-trigger::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--ink);
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+    pointer-events: none;
+  }
+
+  .register-row.is-active .register-trigger::after {
     opacity: 1;
   }
 
@@ -295,11 +357,8 @@
       transform 200ms ease-in;
   }
 
-  @media (min-width: 1024px) {
-    .detail-panel {
-      transform: translateX(var(--sheet-lap));
-    }
-  }
+  /* The legend rises onto the table rather than sliding out from under the
+     leaf — it is not a sheet being pulled, so it does not travel sideways. */
 
   .detail-panel.is-visible,
   .detail-panel.is-pinned {
@@ -368,7 +427,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--ink);
+    color: var(--panel-ink);
     transition:
       background-color var(--transition-fast),
       color var(--transition-fast);
@@ -376,8 +435,8 @@
 
   .panel-mark:hover,
   .panel-mark:focus-visible {
-    background: var(--ink);
-    color: var(--bone);
+    background: var(--panel-ink);
+    color: var(--panel-invert);
     outline: none;
   }
 
@@ -410,7 +469,7 @@
   }
 
   .panel-content::-webkit-scrollbar-thumb {
-    background: var(--ink);
+    background: var(--panel-ink);
   }
 
   /* Firefox only. Declaring scrollbar-width alongside the rules above would
@@ -419,7 +478,7 @@
   @supports not selector(::-webkit-scrollbar) {
     .panel-content {
       scrollbar-width: thin;
-      scrollbar-color: var(--ink) transparent;
+      scrollbar-color: var(--panel-ink) transparent;
     }
   }
 
@@ -434,7 +493,7 @@
     text-align: end;
     margin-block-start: var(--space-4);
     padding-block-start: var(--space-3);
-    border-top: 1px solid var(--ink);
+    border-top: 1px solid var(--panel-ink);
     opacity: 0;
     transition: opacity var(--transition-base);
   }
@@ -447,7 +506,7 @@
   .panel-header {
     margin-block-end: var(--space-5);
     padding-block-end: var(--space-4);
-    border-bottom: 1px solid var(--ink);
+    border-bottom: 1px solid var(--panel-ink);
   }
 
   .panel-title {
@@ -536,7 +595,7 @@
   }
 
   .panel-stock li + li {
-    border-top: 1px dashed var(--ink);
+    border-top: 1px dashed var(--panel-ink);
   }
 
   .panel-link {
@@ -561,8 +620,8 @@
 
   .panel-link:hover,
   .panel-link:focus-visible {
-    background: var(--ink);
-    color: var(--bone);
+    background: var(--panel-ink);
+    color: var(--panel-invert);
     text-decoration: none;
     outline: none;
   }
@@ -643,4 +702,255 @@
   .panel-project-note:empty {
     display: none;
   }
+
+  /* ========================================
+     THE LEGEND
+     What the record becomes once it is set on
+     the table rather than on paper. Geometry
+     and the three inks are in layout.css; this
+     is only what changes about the setting.
+
+     Hierarchy here cannot use tone — the sheet's
+     rule holds on the table too. It uses the one
+     move the void allows: bone at full strength
+     for the text, bone dimmed for the apparatus
+     around it.
+     ======================================== */
+  @media (min-width: 1024px) {
+    /* The legend is set on the whole table, not in a card on it. The title
+       carries the void the way the leaf's own name carries the sheet — at the
+       old panel size it read as a caption that had lost its picture. */
+    .panel-title {
+      font-size: var(--text-4xl);
+      line-height: 1.02;
+    }
+
+    .panel-company {
+      font-size: var(--text-xl);
+    }
+
+    /* The text itself does NOT scale with the title. The void is only ~790px
+       of content across two columns, and every step up the type scale buys
+       display presence by spending measure — at text-lg the main column falls
+       to about 44 characters, which is a newspaper column, not a legend. Big
+       display, comfortable text: the head fills the table, the body stays
+       readable. */
+
+    /* Vertical rhythm tightens on the table. The sheet could afford to breathe
+       because it had a fold to scroll past; the legend is trying to stand in
+       one view, so every band it does not need is a line of text pushed under
+       the fold. */
+    .panel-runner {
+      margin-block-end: var(--space-4);
+    }
+
+    .panel-header {
+      margin-block-end: var(--space-4);
+      padding-block-end: var(--space-3);
+    }
+
+    .panel-main,
+    .panel-side {
+      gap: var(--space-4);
+    }
+
+    /* The apparatus: marks, labels and locators step back so the text column
+       carries the sheet. Opacity, never a second tone. */
+    .panel-running-head,
+    .panel-duration,
+    .panel-section-title,
+    .panel-project-num,
+    .panel-project-tags,
+    .panel-project-note,
+    .panel-project-extra-section .project-meta-label {
+      opacity: 0.66;
+    }
+
+    /* Bone at full strength draws a brighter rule on the void than ink does on
+       paper. Held back so the head reads as a division, not a bar. */
+    .panel-header {
+      border-bottom-color: color-mix(in srgb, var(--panel-ink) 50%, transparent);
+    }
+
+    .panel-stock li + li {
+      border-top-color: color-mix(in srgb, var(--panel-ink) 38%, transparent);
+    }
+
+    /* ── The dissolve ──
+       Swapping records used to be a substitution: replaceChildren, one frame,
+       done. On a page screened entirely in ordered dither, the one moment that
+       should read as a press changing plates was the one moment that snapped.
+
+       So the record goes out and the next comes in through the SAME 8x8 Bayer
+       screen the rose is printed with, at the same 2px cell. One animated
+       property drives all of it — `--dither-ink`, 1 at rest, 0 at the trough.
+       Everything else is derived from it, which is what keeps the type, the
+       running head and the catchword on one clock.
+
+       The mask is two layers composited with `add`: a flat field of alpha
+       `--dither-ink` OVER the Bayer tile. At ink 1 the flat field is opaque, so
+       add saturates and the mask is a no-op — type crisp. At ink 0 the flat
+       field contributes nothing and the mask IS the Bayer field, so the type
+       breaks up into the screen. `add` cannot reach zero coverage (its floor is
+       the screen itself, ~50%), which is why opacity finishes the job.
+
+       `subtract` would have thresholded this properly in one layer and does not
+       work: the standard and -webkit- forms disagree, and declaring both left
+       the mask fully transparent. Not worth another attempt — add plus opacity
+       reads the same. */
+    .detail-panel.is-dissolving .panel-content,
+    .detail-panel.is-dissolving .panel-running-head,
+    .detail-panel.is-dissolving .panel-catchword {
+      mask-image: linear-gradient(rgb(0 0 0 / var(--dither-ink)), rgb(0 0 0 / var(--dither-ink))),
+        var(--bayer-screen);
+      mask-size: auto, 16px 16px;
+      mask-repeat: no-repeat, repeat;
+      mask-mode: alpha, luminance;
+      mask-composite: add, add;
+    }
+
+    /* Opacity runs on its own clock, deliberately. Tying it to --dither-ink was
+       the first attempt and it hid the whole effect: `add` saturates every cell
+       whose screen value clears (1 - ink), so at ink 0.7 only the darkest third
+       of the tile is doing anything and the type merely dims. The dither is
+       only visible in roughly the bottom half of the ink range, so the ink
+       reaches the screen FIRST and the fade carries it away after — see the
+       keyframes. Derived from a property rather than animated per element so
+       the type, the running head and the catchword cannot drift apart.
+
+       The apparatus keeps its 0.66 as a factor rather than being overwritten
+       and snapping to full strength when the dissolve ends. */
+    .detail-panel.is-dissolving .panel-content {
+      opacity: var(--dither-fade);
+    }
+
+    .detail-panel.is-dissolving .panel-running-head {
+      opacity: calc(0.66 * var(--dither-fade));
+    }
+
+    .detail-panel.is-dissolving.has-catchword .panel-catchword {
+      opacity: var(--dither-fade);
+    }
+
+    /* Linear, not the sheet's usual eased curve. A dither dissolve is a
+       threshold sweeping across the screen at a constant rate, and every eased
+       curve here front-loads it — on --ease-out the type was 87% gone a third
+       of the way in, which reads as a snap followed by a wait rather than as
+       ink coming off. Constant rate, constant coverage change. */
+    .detail-panel.is-eroding {
+      animation: legend-erode 170ms linear forwards;
+    }
+
+    .detail-panel.is-reforming {
+      animation: legend-reform 210ms linear;
+    }
+
+    /* Leaving takes longer than swapping. A swap is a page turn and wants to be
+       out of the way; a departure is handing the table back to the rose, and
+       the plate needs about that long to re-ink underneath it. */
+    .detail-panel.is-closing.is-eroding {
+      animation-duration: 280ms;
+    }
+
+    /* The marks are the sheet's furniture and sit out a swap — the arrows and
+       the close still work while the record turns over. On a departure there is
+       no sheet left for them to belong to, so they go with it. */
+    .detail-panel.is-closing .panel-marks {
+      opacity: var(--dither-fade);
+    }
+
+    /* No slide, and no fade of its own. Print is not moved into position and it
+       does not resolve out of nothing — it is struck. Everything the legend
+       does on the way in and out is the screen, above; leaving the sheet's own
+       420ms rise underneath it put two transitions on one gesture, and the
+       12px lift read as a card sliding up rather than type on a table. */
+    .detail-panel,
+    .detail-panel.is-visible,
+    .detail-panel.is-pinned {
+      transform: none;
+      transition: none;
+    }
+  }
+
+  /* The screen must be authored at its final size: 8x8 cells of 2px, painted as
+     16px, so `mask-size: 16px` is native and the browser never interpolates the
+     tile into mush.
+
+     Values are the Bayer 8x8 of js/webgl/shaders/dither.ts — the SAME matrix the
+     plate is screened through, as ((v + 0.5) / 64) greys. That file is the
+     source of truth; this is the CSS-authorable form of it, and the two cannot
+     generate each other (one is a DataTexture, one a data URI) so they are kept
+     in step by hand, like the plate order in rose-params.ts. */
+  .detail-panel {
+    --bayer-screen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='2' height='2' fill='%23020202'/%3E%3Crect x='2' y='0' width='2' height='2' fill='%23818181'/%3E%3Crect x='4' y='0' width='2' height='2' fill='%23222'/%3E%3Crect x='6' y='0' width='2' height='2' fill='%23a1a1a1'/%3E%3Crect x='8' y='0' width='2' height='2' fill='%230a0a0a'/%3E%3Crect x='10' y='0' width='2' height='2' fill='%23898989'/%3E%3Crect x='12' y='0' width='2' height='2' fill='%232a2a2a'/%3E%3Crect x='14' y='0' width='2' height='2' fill='%23a9a9a9'/%3E%3Crect x='0' y='2' width='2' height='2' fill='%23c1c1c1'/%3E%3Crect x='2' y='2' width='2' height='2' fill='%23424242'/%3E%3Crect x='4' y='2' width='2' height='2' fill='%23e1e1e1'/%3E%3Crect x='6' y='2' width='2' height='2' fill='%23626262'/%3E%3Crect x='8' y='2' width='2' height='2' fill='%23c9c9c9'/%3E%3Crect x='10' y='2' width='2' height='2' fill='%234a4a4a'/%3E%3Crect x='12' y='2' width='2' height='2' fill='%23e9e9e9'/%3E%3Crect x='14' y='2' width='2' height='2' fill='%236a6a6a'/%3E%3Crect x='0' y='4' width='2' height='2' fill='%23323232'/%3E%3Crect x='2' y='4' width='2' height='2' fill='%23b1b1b1'/%3E%3Crect x='4' y='4' width='2' height='2' fill='%23121212'/%3E%3Crect x='6' y='4' width='2' height='2' fill='%23919191'/%3E%3Crect x='8' y='4' width='2' height='2' fill='%233a3a3a'/%3E%3Crect x='10' y='4' width='2' height='2' fill='%23b9b9b9'/%3E%3Crect x='12' y='4' width='2' height='2' fill='%231a1a1a'/%3E%3Crect x='14' y='4' width='2' height='2' fill='%23999'/%3E%3Crect x='0' y='6' width='2' height='2' fill='%23f1f1f1'/%3E%3Crect x='2' y='6' width='2' height='2' fill='%23727272'/%3E%3Crect x='4' y='6' width='2' height='2' fill='%23d1d1d1'/%3E%3Crect x='6' y='6' width='2' height='2' fill='%23525252'/%3E%3Crect x='8' y='6' width='2' height='2' fill='%23f9f9f9'/%3E%3Crect x='10' y='6' width='2' height='2' fill='%237a7a7a'/%3E%3Crect x='12' y='6' width='2' height='2' fill='%23d9d9d9'/%3E%3Crect x='14' y='6' width='2' height='2' fill='%235a5a5a'/%3E%3Crect x='0' y='8' width='2' height='2' fill='%230e0e0e'/%3E%3Crect x='2' y='8' width='2' height='2' fill='%238d8d8d'/%3E%3Crect x='4' y='8' width='2' height='2' fill='%232e2e2e'/%3E%3Crect x='6' y='8' width='2' height='2' fill='%23adadad'/%3E%3Crect x='8' y='8' width='2' height='2' fill='%23060606'/%3E%3Crect x='10' y='8' width='2' height='2' fill='%23858585'/%3E%3Crect x='12' y='8' width='2' height='2' fill='%23262626'/%3E%3Crect x='14' y='8' width='2' height='2' fill='%23a5a5a5'/%3E%3Crect x='0' y='10' width='2' height='2' fill='%23cdcdcd'/%3E%3Crect x='2' y='10' width='2' height='2' fill='%234e4e4e'/%3E%3Crect x='4' y='10' width='2' height='2' fill='%23ededed'/%3E%3Crect x='6' y='10' width='2' height='2' fill='%236e6e6e'/%3E%3Crect x='8' y='10' width='2' height='2' fill='%23c5c5c5'/%3E%3Crect x='10' y='10' width='2' height='2' fill='%23464646'/%3E%3Crect x='12' y='10' width='2' height='2' fill='%23e5e5e5'/%3E%3Crect x='14' y='10' width='2' height='2' fill='%23666'/%3E%3Crect x='0' y='12' width='2' height='2' fill='%233e3e3e'/%3E%3Crect x='2' y='12' width='2' height='2' fill='%23bdbdbd'/%3E%3Crect x='4' y='12' width='2' height='2' fill='%231e1e1e'/%3E%3Crect x='6' y='12' width='2' height='2' fill='%239d9d9d'/%3E%3Crect x='8' y='12' width='2' height='2' fill='%23363636'/%3E%3Crect x='10' y='12' width='2' height='2' fill='%23b5b5b5'/%3E%3Crect x='12' y='12' width='2' height='2' fill='%23161616'/%3E%3Crect x='14' y='12' width='2' height='2' fill='%23959595'/%3E%3Crect x='0' y='14' width='2' height='2' fill='%23fdfdfd'/%3E%3Crect x='2' y='14' width='2' height='2' fill='%237e7e7e'/%3E%3Crect x='4' y='14' width='2' height='2' fill='%23ddd'/%3E%3Crect x='6' y='14' width='2' height='2' fill='%235e5e5e'/%3E%3Crect x='8' y='14' width='2' height='2' fill='%23f5f5f5'/%3E%3Crect x='10' y='14' width='2' height='2' fill='%23767676'/%3E%3Crect x='12' y='14' width='2' height='2' fill='%23d5d5d5'/%3E%3Crect x='14' y='14' width='2' height='2' fill='%23565656'/%3E%3C/svg%3E");
+  }
+
+  /* Two beats, not one. The ink comes off first and the type is left standing
+     as bare screen; only then does the fade carry it away. Reversed coming
+     back, so the record arrives as dots and resolves.
+
+     The 30% stop races through the top of the ink range, where `add` saturates
+     the mask and nothing is visible anyway — without it a third of the erode is
+     spent on a change nobody can see. */
+  @keyframes legend-erode {
+    from {
+      --dither-ink: 1;
+      --dither-fade: 1;
+    }
+    30% {
+      --dither-ink: 0.4;
+      --dither-fade: 1;
+    }
+    60% {
+      --dither-ink: 0;
+      --dither-fade: 1;
+    }
+    to {
+      --dither-ink: 0;
+      --dither-fade: 0;
+    }
+  }
+
+  @keyframes legend-reform {
+    from {
+      --dither-ink: 0;
+      --dither-fade: 0;
+    }
+    40% {
+      --dither-ink: 0;
+      --dither-fade: 1;
+    }
+    70% {
+      --dither-ink: 0.4;
+      --dither-fade: 1;
+    }
+    to {
+      --dither-ink: 1;
+      --dither-fade: 1;
+    }
+  }
+
+  /* The dissolve is decoration on a change the content already announces. */
+  @media (prefers-reduced-motion: reduce) {
+    .detail-panel.is-eroding,
+    .detail-panel.is-reforming {
+      animation: none;
+    }
+  }
+}
+
+/* Registered so it interpolates as a number rather than flipping between two
+   strings at the halfway point — an unregistered custom property is not
+   animatable. Inherited, because the mask and the three opacities that derive
+   from it all live on descendants. */
+@property --dither-ink {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+@property --dither-fade {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
 }

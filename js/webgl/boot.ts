@@ -8,6 +8,7 @@
  */
 
 import { initRoseCaption } from '../ui/rose-caption';
+import { initPlateRestrike } from './plate-restrike';
 import { SceneController } from './scene-controller';
 import { ThreeManager } from './three-manager';
 
@@ -31,6 +32,9 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
     sceneController.start();
 
     const captionDispose = initRoseCaption({ sceneController });
+    // The legend is already bound from main.ts and already setting records;
+    // this only teaches the plate to get out of their way.
+    const restrikeDispose = initPlateRestrike(sceneController);
 
     // Print-tuning instrument; the dynamic import keeps it out of the
     // production bundle entirely rather than merely unreachable.
@@ -40,6 +44,7 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
 
     return {
       dispose() {
+        restrikeDispose();
         captionDispose();
         sceneController.dispose();
         threeManager.dispose();

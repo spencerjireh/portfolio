@@ -34,6 +34,15 @@ export interface RoseChangeDetail {
 }
 
 const BLOOM_IN_DURATION = 2.6; // furled bud to open flower, seconds
+/**
+ * Time constant for the plate coming off the table and going back on. ~0.16s
+ * settles visually in a bit under half a second, which is slow enough to read
+ * as the ink thinning out and fast enough that it never lags the legend's own
+ * 420ms rise.
+ */
+const DENSITY_TAU_S = 0.16;
+/** Below this the plate is bare and the ease can stop asking for frames. */
+const DENSITY_EPSILON = 0.002;
 // One revolution every ~4 minutes: ambient drift you sense rather than
 // watch; scroll boost stays the one kinetic moment
 const ROTATION_SPEED = 0.025; // rad/s
@@ -50,6 +59,11 @@ export class SceneController {
   private state: RevealState = 'waiting';
   private stateStart: number = 0;
   private rotation: number = 0;
+
+  // How much ink the plate is carrying, and where it is headed. The plate comes
+  // off the table when a record is set in its place; see plate-restrike.ts.
+  private density: number = 1;
+  private densityTarget: number = 1;
 
   // Scroll -> rotation boost (decays back to 1). On mobile, where the base
   // rotation is 0, scroll is the only thing that turns the rose.
@@ -203,6 +217,32 @@ export class SceneController {
     document.addEventListener('visibilitychange', this.visibilityHandler);
   }
 
+  /**
+   * Take the plate off the table, or put it back: 1 is the full print, 0 a
+   * bare table. Eased in update() so it rides the loop that is already running
+   * rather than starting a second one.
+   */
+  setPlateDensity(target: number): void {
+    this.densityTarget = Math.max(0, Math.min(1, target));
+
+    // Reduced motion gets the end state and one frame, no ramp.
+    if (this.staticMode) {
+      this.density = this.densityTarget;
+      this.threeManager.setPrintDensity(this.density);
+      this.threeManager.render();
+      return;
+    }
+
+    // The mobile loop sleeps once the scene settles, so the ease needs frames
+    // asked for explicitly.
+    this.wake();
+  }
+
+  /** True once the plate has finished arriving at whatever it was asked for. */
+  private get densityAtRest(): boolean {
+    return Math.abs(this.density - this.densityTarget) < DENSITY_EPSILON;
+  }
+
   /** Public snapshot for UI modules that init after events already fired */
   get isSettled(): boolean {
     return this.state === 'settled';
@@ -268,6 +308,15 @@ export class SceneController {
       }
     }
 
+    // The plate coming off the table, or going back on. Runs in every state:
+    // a reader can reach a row while the load bloom is still opening, and the
+    // plate has to answer that rather than wait for the bloom to finish.
+    if (!this.densityAtRest) {
+      this.density += (this.densityTarget - this.density) * (1 - Math.exp(-dt / DENSITY_TAU_S));
+      if (this.densityAtRest) this.density = this.densityTarget;
+      this.threeManager.setPrintDensity(this.density);
+    }
+
     this.threeManager.setRotation(this.rotation);
     // Desktop only: the mobile loop sleeps when the scene is at rest, and a
     // pose that never stops moving would keep it awake forever
@@ -299,8 +348,9 @@ export class SceneController {
     this.threeManager.render();
 
     // Mobile demand rendering: sleep only after the frame above has landed,
-    // and only when the scene is at rest
-    if (this.threeManager.isMobile && this.state === 'settled' && this.rotationBoost - 1 < 0.02) {
+    // and only when the scene is at rest -- which now includes the plate, or
+    // the loop would doze off mid-fade and leave the print half-inked.
+    if (this.threeManager.isMobile && this.state === 'settled' && this.rotationBoost - 1 < 0.02 && this.densityAtRest) {
       this.stop();
     }
   }

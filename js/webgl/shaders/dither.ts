@@ -34,6 +34,19 @@ export const ditherShader = {
     // Printed-index clearance: rose luma fades to void inside/near this UV
     // rect (min.xy, max.xy). Defaults offscreen = no fade.
     u_voidRect: { value: new THREE.Vector4(-1, -1, -1, -1) },
+    /**
+     * How much ink the plate is carrying, in [0, 1]. Multiplies luma before the
+     * Bayer threshold, so the print thins out into sparser and sparser dots and
+     * then stops — the plate being taken off the table when a record is set in
+     * its place (js/webgl/plate-restrike.ts).
+     *
+     * This is a screen, not a fade: at 0.4 the bloom is still fully drawn, it is
+     * simply carrying less ink, so the dither structure survives all the way
+     * down instead of dissolving into a gray. Which is the point — an opacity
+     * ramp on the canvas would cross-fade the two-tone print through tones that
+     * are not in the palette.
+     */
+    u_printDensity: { value: 1.0 },
     // Texels, not pixels. Tightened from 40 (~80 CSS px) once the fit solve grew
     // the bloom into the printed index's corner: at the old width the fade ate a
     // visible bite out of the silhouette and read as damage, where a short one
@@ -64,12 +77,16 @@ export const ditherShader = {
     uniform float u_shimmerStrength;
     uniform vec4 u_voidRect;
     uniform float u_voidFeather;
+    uniform float u_printDensity;
 
     varying vec2 vUv;
 
     void main() {
       vec4 scene = texture2D(tScene, vUv);
-      float luma = scene.r;
+      // Ink first, so everything below screens against what the plate is
+      // actually carrying. At 0 nothing clears the Bayer threshold and the
+      // table is bare.
+      float luma = scene.r * u_printDensity;
 
       // The rose fades to void under the printed index: zero inside the rect,
       // recovering over u_voidFeather texels so the dither dissolves to sparse
