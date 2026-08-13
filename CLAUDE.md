@@ -28,10 +28,29 @@ a runtime without removing any work. Do not propose migrating to one.
 The whole site is one leaf of bone paper laid on a dark press table, with the dithered rose
 printed on the table beside it. There are no page sections and no navigation — a register runs
 down the left of the sheet (start years for the chronology, `Fig. NN` for the work), and every
-row opens the **detail panel**, which is the only depth mechanism at every breakpoint.
+row opens a record.
 
-Desktop lays the panel over the leaf's right edge; below 1024px it comes up as a full sheet and
-behaves as a modal (body locked, focus trapped, `aria-modal`).
+**One markup, two presentations.** The record lives in a single block (`.detail-panel`) that
+carries three custom properties — `--panel-paper`, `--panel-ink`, `--panel-invert` — and every
+rule in `components.css` draws with those rather than with `--ink`/`--bone` directly. Flipping
+those three is what changes the presentation, so neither breakpoint has its own type stack:
+
+- **On the table (≥1024px) it is the PLATE LEGEND.** The rose is lifted off the press table and
+  the record is set in bone type in the void where the plate stood. There is no sheet under it,
+  so it carries no plate mark, and it takes the whole void rather than a card's worth of it.
+- **Below 1024px it is the second sheet**, exactly as it always was: a full bone leaf from the
+  foot behaving as a modal (body locked, focus trapped, `aria-modal`). There is no table to
+  print on down there and no hover to preview with.
+
+The legend's *box* spans the void but takes no pointer events — only its type does
+(`pointer-events` is `none` on the panel and `auto` on the runner, header and columns). The
+words hold the reader's place; bare table does not. Without that, resting the pointer anywhere
+on the right cancels the settle and the legend can only be dismissed by returning to the leaf.
+
+**The plate comes off for it.** `js/webgl/plate-restrike.ts` listens for the `recordchange` event
+the panel dispatches and pulls the ink out of the rose (`u_printDensity` → 0), then puts it back
+when the table is clear. It listens rather than being called: everything three.js is behind a
+dynamic import, and the legend has to set with or without it.
 
 **Hover shows, click keeps.** On a pointer, hovering a row previews it *whether or not something
 is pinned* — an earlier version stopped previewing once anything was pinned, which left the whole
@@ -41,16 +60,40 @@ the scroll position it was left at (`pinnedScrollTop`). The manicule stays on th
 throughout, because it marks the reader's place, not whatever is currently on the sheet.
 
 Opening waits out a 120ms intent delay so crossing five rows to reach the sixth sets only the
-sixth; once the sheet is up, swapping between rows is immediate. Moving onto the panel cancels
+sixth; once the sheet is up, swapping between rows is immediate. Moving onto the record cancels
 the settle, so a peek can be read.
 
-The panel is a column stack — runner, scrolling text, catchword — so only the middle band moves:
+**Everything on the table arrives and leaves through the screen.** Records dissolve into each
+other through the same 8x8 Bayer matrix the rose is printed with, at the same 2px cell — see
+"The dissolve" in `components.css`. No slide and no fade: print is not moved into position, it
+is struck. Three states, all driven by one animated property (`--dither-ink`) with everything
+else derived from it so the type, the running head and the catchword cannot drift apart:
+
+- **Arriving** re-forms out of the screen. **Swapping** erodes, fills at the trough, re-forms.
+- **Leaving** erodes and stops, at 280ms rather than the swap's 170 — a swap is a page turn, a
+  departure is handing the table back to the rose. The plate is told to return at the *start* of
+  that erode, so the ink coming back to the rose and the ink leaving the type are one exchange
+  rather than two events with a dead beat between them.
+- The marks (arrows, close) sit out a swap — they are the sheet's furniture and stay usable
+  while the record turns over — but fade on a departure, where there is no sheet left to belong to.
+
+Two things that look like details and are not. `dissolveTo` **coalesces** rather than queues, so
+a fast drag down the register produces one dissolve rather than a train of them; `sheetRecord`
+(what is printed) is tracked separately from `shown` (what it is heading for), because a record
+arriving mid-re-form would otherwise be dropped with `shown` already advanced past it. And
+`cancelClosing()` runs *before* the identity check in `show()`: on the way out `shown` is still
+the record, so hovering back onto that very row would report success and then let the close
+finish underneath it.
+
+The record is a column stack — runner, scrolling text, catchword — so only the middle band moves:
 
 - **Running head** (`Projects · Fig. 02 of 06`) locates the sheet in its register.
 - **Arrows and ←/→** leaf through siblings without returning to the leaf. At either end the arrow
   is hidden rather than dimmed; a dimmed mark would be the only gray on the sheet.
 - **Two columns**: text in `.panel-main` (capped at 62ch — the sheet is landscape, and uncapped
-  the measure ran to ~85 characters), apparatus in `.panel-side`.
+  the measure ran to ~85 characters), apparatus in `.panel-side`. On the table the apparatus is
+  sized as a *share* (`0.4fr`), not a fixed 13rem: fixed, it took the same 234px out of a 716px
+  void as out of an 860px one, starving the measure to 39 characters at 1280x800.
 - **The catchword** at the foot names the next text still below the fold, the way early printers
   set the next page's first word at the foot of the current one. With the **printed rail**
   (a styled scrollbar) it is the only indication the sheet continues: overlay scrollbars render
@@ -76,14 +119,15 @@ js/
 │   ├── renderers.ts           # Sets the leaf from the bundle
 │   └── store.ts               # Typed records the detail panel reads by index
 ├── ui/
-│   ├── detail-panel.ts        # The second sheet
+│   ├── detail-panel.ts        # The record: legend on the table, second sheet below 1024px
 │   ├── copy-email.ts          # Delegated; confirms in place
-│   ├── rose-caption.ts        # Plate line in the void
+│   ├── rose-caption.ts        # Plate line in the void; hides while a record is up
 │   └── chat-widget.ts         # Correspondence panel
 └── webgl/
     ├── boot.ts                # Dynamic-import boundary: everything three.js is behind this
-    ├── three-manager.ts       # Renderer, dither pass, void-rect clearing
-    ├── scene-controller.ts    # Mouse tracking, idle, bloom reveal
+    ├── three-manager.ts       # Renderer, dither pass, void-rect clearing, print density
+    ├── scene-controller.ts    # Mouse tracking, idle, bloom reveal, plate density ease
+    ├── plate-restrike.ts      # Takes the plate off the table when a record replaces it
     ├── rose-mesh.ts           # GLB load + morph target
     └── shaders/               # rose, dither, displacement
 
@@ -140,6 +184,18 @@ the top of each shader. Ping-pong buffering used for the displacement simulation
 
 `u_voidRect` fades the rose to void under the only type set on the table (the plate caption), so
 it stays legible without a DOM backing. `ThreeManager.updateVoidRect` measures it.
+
+`u_printDensity` multiplies luma *before* the Bayer threshold, so the print thins into sparser
+dots and then stops — the plate coming off the table when a record takes its place. It is a
+screen, not a fade: at 0.4 the bloom is still fully drawn, just carrying less ink, so the dither
+structure survives all the way down. An opacity ramp on the canvas would instead cross-fade the
+two-tone print through tones that are not in the palette. Eased in `SceneController.update` so
+it rides the loop that is already running, and the mobile demand-render sleep now waits on it —
+otherwise the loop dozes off mid-fade and leaves the print half-inked.
+
+The CSS dissolve screens the legend's *type* through the same 8x8 matrix, authored as an SVG
+data URI in `components.css`. The two cannot generate each other (one is a `DataTexture`, one a
+data URI), so they are kept in step by hand — `shaders/dither.ts` is the source of truth.
 
 ## Deployment
 
