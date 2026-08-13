@@ -2,8 +2,36 @@ import { getCachedBundle, setCachedBundle } from './cache';
 import { fetchBundle } from './client';
 import type { PortfolioBundle } from './types';
 
-export async function loadContent(): Promise<PortfolioBundle | null> {
-  // 1. Try API fetch with ETag
+/**
+ * Two passes.
+ *
+ * The first is the bundle baked into the build (scripts/bake-content.mjs).
+ * Same-origin and served off the connection the document already opened, so it
+ * costs no handshake. That is what sets the sheet.
+ *
+ * It is deliberately not preloaded: `as="fetch"` preloads only hit if their
+ * credentials mode matches the fetch exactly, and a miss costs a second
+ * download — more than the few milliseconds the hint would have saved. The
+ * static markup in index.html covers the first paint either way.
+ *
+ * The second revalidates against the live CMS off the critical path, so
+ * editing content still lands without a rebuild. It only calls back when the
+ * bundle actually changed — a re-render that paints the same rows is churn.
+ */
+
+const BAKED_URL = '/content.json';
+
+async function fetchBaked(): Promise<PortfolioBundle | null> {
+  try {
+    const res = await fetch(BAKED_URL);
+    if (!res.ok) return null;
+    return (await res.json()) as PortfolioBundle;
+  } catch {
+    return null; // no baked bundle in this build
+  }
+}
+
+async function revalidate(): Promise<PortfolioBundle | null> {
   try {
     const result = await fetchBundle();
     if (result.bundle) {
@@ -11,13 +39,12 @@ export async function loadContent(): Promise<PortfolioBundle | null> {
       return result.bundle;
     }
     if (result.notModified) {
-      // 304 -- server confirmed data unchanged, use cache ignoring TTL
       const validated = getCachedBundle(true);
       if (validated) {
         setCachedBundle(validated); // refresh TTL
         return validated;
       }
-      // Orphaned ETag (cache was cleared) -- retry without ETag to get fresh data
+      // Orphaned ETag (cache was cleared) — retry without it
       const retry = await fetchBundle(false);
       if (retry.bundle) {
         setCachedBundle(retry.bundle);
@@ -25,17 +52,22 @@ export async function loadContent(): Promise<PortfolioBundle | null> {
       }
     }
   } catch (e) {
-    console.warn('CMS API fetch failed:', e);
+    console.warn('CMS revalidation failed:', e);
   }
-
-  // 2. Try localStorage cache
-  const cached = getCachedBundle();
-  if (cached) {
-    console.warn('Using cached CMS content');
-    return cached;
-  }
-
-  // 3. No content available -- hardcoded HTML remains untouched
-  console.warn('No CMS content available, using hardcoded HTML');
   return null;
+}
+
+export async function loadContent(onRevalidated?: (bundle: PortfolioBundle) => void): Promise<PortfolioBundle | null> {
+  const first = (await fetchBaked()) ?? getCachedBundle(true);
+
+  if (first) {
+    const printed = JSON.stringify(first);
+    revalidate().then((fresh) => {
+      if (fresh && JSON.stringify(fresh) !== printed) onRevalidated?.(fresh);
+    });
+    return first;
+  }
+
+  // No baked bundle and no cache: the API is the only source left.
+  return await revalidate();
 }

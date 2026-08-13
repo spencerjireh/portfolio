@@ -1,8 +1,15 @@
-import { initProjectAccordion } from '../ui/project-accordion';
-import { escUrl } from '../utils';
+/**
+ * Renderers
+ *
+ * Sets the leaf from the content bundle. The markup in index.html is the same
+ * shape and holds the last-known content, so a failed fetch leaves a complete
+ * sheet standing rather than an empty one.
+ */
+
+import { escUrl, inlineNodes } from '../utils';
+import { setExperiences, setProjects } from './store';
 import type {
   BioData,
-  ContactData,
   ContentRow,
   EducationData,
   ExperienceData,
@@ -12,272 +19,158 @@ import type {
   SkillData,
 } from './types';
 
-const _escEl = document.createElement('span');
-function esc(s: string): string {
-  _escEl.textContent = s;
-  return _escEl.innerHTML;
-}
-
-/** Escape then restore only safe inline tags: <strong>, <em>, <a href="https://...">.  */
-function safeInline(s: string): string {
-  let out = esc(s);
-  out = out.replace(/&lt;(\/?)strong&gt;/g, '<$1strong>');
-  out = out.replace(/&lt;(\/?)em&gt;/g, '<$1em>');
-  out = out.replace(/&lt;(\/?)sup&gt;/g, '<$1sup>');
-  out = out.replace(
-    /&lt;a href=&quot;(https?:\/\/[^&]*(?:&amp;[^&]*)*)&quot;&gt;(.+?)&lt;\/a&gt;/g,
-    (_, url, text) => `<a href="${url.replace(/&amp;/g, '&')}" target="_blank" rel="noopener noreferrer">${text}</a>`,
-  );
-  return out;
-}
-
-// ── Hero ──
-
-function renderHero(bio: BioData, education: EducationData, links: LinkData): void {
-  const nameEl = document.querySelector('.hero-name');
-  const titleEl = document.querySelector('.hero-title');
-  const blurbEl = document.querySelector('.hero-blurb');
-  const linksEl = document.querySelector('.hero-links');
-  if (!nameEl || !titleEl || !blurbEl || !linksEl) return;
-
-  nameEl.innerHTML = `${esc(bio.name)} <span class="hero-name-last">${esc(bio.lastName)}</span>`;
-  titleEl.textContent = bio.title;
-
-  const eduLine = `<strong>${esc(education.degree)}</strong>, <em>${esc(education.institution)}</em> (${esc(education.year)}).`;
-  const paragraphs = [...bio.blurb.map((p) => `<p>${safeInline(p)}</p>`), `<p>${eduLine}</p>`];
-  blurbEl.innerHTML = paragraphs.join('');
-
-  linksEl.innerHTML = [
-    `<a href="${escUrl(links.github)}" target="_blank" rel="noopener noreferrer">github</a>`,
-    `<span class="hero-links-separator">/</span>`,
-    `<a href="${escUrl(links.linkedin)}" target="_blank" rel="noopener noreferrer">linkedin</a>`,
-    `<span class="hero-links-separator">/</span>`,
-    `<a href="${escUrl(links.resumePath)}" target="_blank" rel="noopener noreferrer">resume</a>`,
-    `<span class="hero-links-separator">/</span>`,
-    `<button type="button" class="hero-email-btn" data-copy-email="${esc(links.email)}">${esc(links.email)}</button>`,
-  ].join('\n');
-}
-
-// ── Experience ──
-
-function renderExperiences(items: ContentRow<ExperienceData>[]): void {
-  const list = document.querySelector('.experience-list');
-  if (!list) return;
-
-  list.innerHTML = items
-    .map(({ data }) => {
-      const responsibilitiesHtml = data.responsibilities.map((r) => `<li>${esc(r)}</li>`).join('');
-
-      return `<div class="experience-item reveal" data-experience>
-  <span class="experience-year">${esc(data.year)}</span>
-  <h3 class="experience-title">${esc(data.title)}</h3>
-  <p class="experience-company">${esc(data.company)}</p>
-  <div class="experience-detail-content" hidden>
-    <span data-title>${esc(data.title)}</span>
-    <span data-company>${esc(data.company)}</span>
-    <span data-duration>${esc(data.duration)}</span>
-    <span data-website>${esc(data.website)}</span>
-    <span data-description>${esc(data.description)}</span>
-    <span data-tech>${esc(data.tech)}</span>
-    <ul data-responsibilities>${responsibilitiesHtml}</ul>
-  </div>
-</div>`;
-    })
-    .join('\n');
-}
-
-// ── Skills ──
-
-const TIER_CONFIG: Record<string, { title: string; subtitle: string }> = {
-  primary: {
-    title: 'I. Primary Stack',
-    subtitle: 'Daily drivers in production',
-  },
-  extended: {
-    title: 'II. Extended Toolkit',
-    subtitle: 'Confident proficiency',
-  },
-  familiar: {
-    title: 'III. Familiar With',
-    subtitle: 'Project experience',
-  },
+const el = <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 };
 
-function renderSkills(items: ContentRow<SkillData>[]): void {
-  const container = document.querySelector('.skills-tiered');
-  if (!container) return;
+// ── The head ──
 
-  const grouped: Record<string, ContentRow<SkillData>[]> = {};
-  for (const item of items) {
-    const tier = item.data.tier;
-    if (!grouped[tier]) grouped[tier] = [];
-    grouped[tier].push(item);
+function renderHead(bio: BioData, education: EducationData): void {
+  const nameEl = document.querySelector('.leaf-name');
+  const roleEl = document.querySelector('.leaf-role');
+  const blurbEl = document.querySelector('.leaf-blurb');
+  const standingEl = document.querySelector('.leaf-standing');
+
+  if (nameEl) {
+    nameEl.replaceChildren(document.createTextNode(`${bio.name} `), el('span', 'leaf-name-last', bio.lastName));
   }
+  if (roleEl) roleEl.textContent = bio.title;
 
-  const tierOrder: string[] = ['primary', 'extended', 'familiar'];
-  container.innerHTML = tierOrder
-    .filter((tier) => grouped[tier]?.length)
-    .map((tier) => {
-      const cfg = TIER_CONFIG[tier];
-      const skillButtons = grouped[tier]
-        .map(
-          ({ data }) =>
-            `<button class="skill-item" data-skill>
-  <span class="skill-name">${esc(data.name)}</span>
-  <span class="skill-context" hidden>${esc(data.context)}</span>
-</button>`,
-        )
-        .join('\n');
+  // The sheet takes the opening line only. The rest of the bio is the chat's
+  // to tell — on one leaf, a second paragraph costs a row of work.
+  if (blurbEl && bio.blurb.length) blurbEl.replaceChildren(...inlineNodes(bio.blurb[0]));
 
-      return `<div class="skill-tier reveal">
-  <h3 class="skill-tier-title">${cfg.title}</h3>
-  <p class="skill-tier-subtitle">${cfg.subtitle}</p>
-  <div class="skill-items">
-    ${skillButtons}
-  </div>
-</div>`;
-    })
-    .join('\n');
+  if (standingEl) {
+    standingEl.replaceChildren(
+      el('strong', undefined, education.degree),
+      document.createTextNode(', '),
+      el('em', undefined, education.institution),
+      document.createTextNode(` (${education.year})`),
+    );
+  }
 }
 
-// ── Projects ──
+// ── The register ──
 
-function renderProjects(items: ContentRow<ProjectData>[]): (() => void)[] {
-  if (items.length === 0) return [];
+function registerRow(mark: string, title: string, sub: string, attr: string, index: number): HTMLLIElement {
+  const row = el('li', 'register-row');
+  row.setAttribute(attr, String(index));
 
-  // ── Build project section HTML ──
-  const sectionsHtml = items
-    .map(({ data }, i) => {
-      const idx = i + 1;
+  const trigger = el('button', 'register-trigger');
+  trigger.type = 'button';
 
-      // Desktop sidebar meta
-      let metaHtml = `<div class="project-meta-section">
-          <h4 class="project-meta-label">Tech Stack</h4>
-          <ul class="project-tech-list">
-            ${data.techStack.map((t) => `<li>${esc(t)}</li>`).join('\n            ')}
-          </ul>
-        </div>`;
+  const body = el('span', 'register-body');
+  body.append(el('span', 'row-title', title), el('span', 'row-sub', sub));
+  trigger.append(el('span', 'register-mark', mark), body);
 
-      if (data.extraMeta?.length) {
-        for (const meta of data.extraMeta) {
-          metaHtml += `\n        <div class="project-meta-section">
-          <h4 class="project-meta-label">${esc(meta.label)}</h4>
-          <p class="project-meta-value">${esc(meta.value)}</p>
-        </div>`;
-        }
-      }
-
-      metaHtml += `\n        <div class="project-meta-links">
-          ${data.links.map((l) => `<a href="${escUrl(l.url)}" target="_blank" rel="noopener noreferrer" class="project-link">${safeInline(l.label)}</a>`).join('\n          ')}
-        </div>`;
-
-      if (data.metaNote) {
-        metaHtml += `\n        <p class="project-meta-note">${safeInline(data.metaNote)}</p>`;
-      }
-
-      // Mobile meta
-      let mobileMetaHtml = `<div class="project-meta-mobile-section">
-          <h4 class="project-meta-label">Tech Stack</h4>
-          <p class="project-meta-value">${esc(data.techStackMobile)}</p>
-        </div>
-        <div class="project-meta-mobile-links">
-          ${data.links.map((l) => `<a href="${escUrl(l.url)}" target="_blank" rel="noopener noreferrer" class="project-link">${safeInline(l.label)}</a>`).join('\n          ')}
-        </div>`;
-
-      if (data.metaNote) {
-        mobileMetaHtml += `\n        <p class="project-meta-note">${safeInline(data.metaNote)}</p>`;
-      }
-
-      // Article content
-      const teaserHtml = `<p class="project-teaser">${esc(data.descriptions[0])}</p>`;
-      const descriptionsHtml = data.descriptions
-        .map((d) => `<p class="project-description">${esc(d)}</p>`)
-        .join('\n        ');
-
-      const highlightsHtml = data.highlights.map((h) => `<li>${esc(h)}</li>`).join('\n            ');
-
-      return `<section id="project-${idx}" class="section-framed section-left section-project" data-project-section="${idx}">
-    <div class="section-card">
-    <aside class="project-meta">
-      <div class="project-meta-content">
-        ${metaHtml}
-      </div>
-    </aside>
-    <article class="project-article" data-project-article>
-      <header class="project-article-header">
-        <span class="project-num">FIG. ${esc(data.num)}</span>
-        <h2 class="project-title">${esc(data.title)}</h2>
-        <div class="project-tags">
-          ${data.tags.map((t) => `<span class="project-tag">${esc(t)}</span>`).join('\n          ')}
-        </div>
-      </header>
-      ${teaserHtml}
-      <div class="project-meta-mobile">
-        ${mobileMetaHtml}
-      </div>
-      <div class="project-article-content">
-        ${descriptionsHtml}
-        <div class="project-highlights">
-          <h4 class="project-highlights-title">${esc(data.highlightsTitle)}</h4>
-          <ul class="project-highlights-list">
-            ${highlightsHtml}
-          </ul>
-        </div>
-      </div>
-    </article>
-    </div>
-  </section>`;
-    })
-    .join('\n\n  ');
-
-  // ── Insert project sections at the end of the column wrap (before closing) ──
-  const columnWrap = document.querySelector('.column-wrap');
-  const contactSection = document.getElementById('contact');
-  if (columnWrap) {
-    columnWrap.insertAdjacentHTML('beforeend', sectionsHtml);
-  } else if (contactSection) {
-    // Fallback if the column wrapper is missing
-    contactSection.insertAdjacentHTML('beforebegin', sectionsHtml);
-  }
-
-  // ── Init UI that depends on dynamic project DOM (mobile accordion only) ──
-  return [initProjectAccordion()];
+  row.append(trigger);
+  return row;
 }
 
-// ── Contact ──
+/**
+ * The register mark is a mark, not the full span: the start year, with a
+ * trailing en dash where the role is still running. The exact duration is one
+ * click away in the panel, and a single line per entry keeps the chronology
+ * aligned on one spine instead of wrapping into a paragraph.
+ */
+function chronologyMark(year: string): string {
+  const start = year.match(/\d{4}/)?.[0];
+  if (!start) return year;
+  return /present|current/i.test(year) ? `${start}–` : start;
+}
 
-function renderContact(data: ContactData): void {
-  const title = document.querySelector('.contact-band-title');
-  const subtitle = document.querySelector('.contact-band-subtitle');
-  const emailLink = document.querySelector('.contact-band-link');
-  const social = document.querySelector('.contact-band-social');
-  const footer = document.querySelector('.contact-footer');
+function renderChronology(items: ContentRow<ExperienceData>[]): void {
+  const list = document.querySelector('[data-register="experience"]');
+  if (!list) return;
 
-  if (title) title.textContent = data.title;
-  if (subtitle) subtitle.textContent = data.subtitle;
-  if (emailLink) {
-    emailLink.setAttribute('href', escUrl(`mailto:${data.email}`));
-    emailLink.textContent = data.email;
-  }
-  if (social) {
-    social.innerHTML = [
-      `<a href="${escUrl(data.github)}" target="_blank" rel="noopener noreferrer">GitHub</a>`,
-      `<span class="contact-separator">&middot;</span>`,
-      `<a href="${escUrl(data.linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn</a>`,
-    ].join('\n');
-  }
-  if (footer) footer.textContent = data.footer;
+  setExperiences(items.map((i) => i.data));
+  list.replaceChildren(
+    ...items.map(({ data }, i) =>
+      registerRow(chronologyMark(data.year), data.title, data.company, 'data-experience', i),
+    ),
+  );
+}
+
+function renderProjects(items: ContentRow<ProjectData>[]): void {
+  const list = document.querySelector('[data-register="project"]');
+  if (!list) return;
+
+  setProjects(items.map((i) => i.data));
+  list.replaceChildren(
+    ...items.map(({ data }, i) =>
+      registerRow(`Fig. ${data.num}`, data.title, data.tags.join(' · '), 'data-project', i),
+    ),
+  );
+}
+
+// ── Technologies ──
+
+/** Tier drives the order the names are set in; it is no longer a heading. */
+const TIER_ORDER: SkillData['tier'][] = ['primary', 'extended', 'familiar'];
+
+function renderTechnologies(items: ContentRow<SkillData>[]): void {
+  const run = document.querySelector('[data-technologies]');
+  if (!run) return;
+
+  const ordered = [...items].sort((a, b) => TIER_ORDER.indexOf(a.data.tier) - TIER_ORDER.indexOf(b.data.tier));
+
+  // Separators are drawn by CSS, so the run reads as a list of names rather
+  // than a string of middots. The whitespace between spans is load-bearing:
+  // it is the only place the run is allowed to break.
+  run.replaceChildren(
+    ...ordered.flatMap(({ data }, i) =>
+      i === 0 ? [el('span', undefined, data.name)] : [document.createTextNode(' '), el('span', undefined, data.name)],
+    ),
+  );
+}
+
+// ── The foot ──
+
+function renderFoot(links: LinkData): void {
+  const foot = document.querySelector('.foot-links');
+  if (!foot) return;
+
+  const anchor = (href: string, label: string): HTMLAnchorElement => {
+    const a = el('a', undefined, label);
+    a.href = escUrl(href);
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+  };
+
+  const email = el('button', 'foot-email', links.email);
+  email.type = 'button';
+  email.setAttribute('data-copy-email', links.email);
+
+  const sep = (): HTMLSpanElement => el('span', 'foot-sep', '/');
+
+  foot.replaceChildren(
+    anchor(links.github, 'github'),
+    sep(),
+    anchor(links.linkedin, 'linkedin'),
+    sep(),
+    anchor(links.resumePath, 'resume'),
+    sep(),
+    email,
+  );
 }
 
 // ── Public API ──
 
-export function renderAllContent(bundle: PortfolioBundle): (() => void)[] {
-  if (bundle.bio.length && bundle.education.length && bundle.link.length)
-    renderHero(bundle.bio[0].data, bundle.education[0].data, bundle.link[0].data);
-  if (bundle.experience.length) renderExperiences(bundle.experience);
-  if (bundle.skill.length) renderSkills(bundle.skill);
-  // hobby: chat-only content, not rendered on frontend
-  const disposers = bundle.project.length ? renderProjects(bundle.project) : [];
-  if (bundle.contact.length) renderContact(bundle.contact[0].data);
-  return disposers;
+export function renderAllContent(bundle: PortfolioBundle): void {
+  if (bundle.bio.length && bundle.education.length) {
+    renderHead(bundle.bio[0].data, bundle.education[0].data);
+  }
+  if (bundle.link.length) renderFoot(bundle.link[0].data);
+  if (bundle.experience.length) renderChronology(bundle.experience);
+  if (bundle.skill.length) renderTechnologies(bundle.skill);
+  if (bundle.project.length) renderProjects(bundle.project);
+  // contact + hobby are chat-side content; the leaf's foot is set from `link`
 }

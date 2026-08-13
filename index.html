@@ -12,372 +12,177 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-  <!-- Google Fonts - Sorts Mill Goudy (oldstyle text) & Courier Prime (typewriter annotations) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Sorts+Mill+Goudy:ital@0;1&display=swap" rel="stylesheet">
-
-  <!-- Critical CSS for loading screen (inlined to prevent FOUC) -->
-  <style>
-    /* Loading state - hide content until ready */
-    body[data-loading] > *:not(.site-loader) {
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    /* Loader overlay - use 100vw to include scrollbar area, preventing shift */
-    .site-loader {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      height: 100vh;
-      z-index: 9999;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #060708;
-      transition: opacity 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .site-loader.is-hidden {
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    /* System font text (no web font dependency) */
-    .loader-text {
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 0.875rem;
-      font-weight: 400;
-      letter-spacing: 0.15em;
-      text-transform: uppercase;
-      color: rgba(243, 240, 232, 0.7);
-      /* Offset letter-spacing on last character for true centering */
-      margin-left: 0.15em;
-      margin-top: 0.12em;
-    }
-
-    /* Loader container with rotating arc */
-    .loader-arc {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 120px;
-      height: 120px;
-    }
-
-    .loader-arc::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      border: 1.5px solid rgba(243, 240, 232, 0.15);
-      border-top-color: rgba(243, 240, 232, 0.65);
-      border-right-color: rgba(243, 240, 232, 0.65);
-      border-radius: 50%;
-      animation: loader-spin 1.618s linear infinite;
-    }
-
-    @keyframes loader-spin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
-
-    /* Reduced motion: disable animations */
-    @media (prefers-reduced-motion: reduce) {
-      .site-loader {
-        transition: none;
-      }
-      .loader-arc::before {
-        animation: none;
-        border-top-color: transparent;
-        border-right-color: rgba(243, 240, 232, 0.65);
-      }
-    }
-  </style>
+  <!-- Self-hosted faces. Preloaded because the sheet's first impression is type:
+       the two roman weights are on the critical path, the italics are not. -->
+  <link rel="preload" href="/fonts/sorts-mill-goudy-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/courier-prime-regular.woff2" as="font" type="font/woff2" crossorigin>
 </head>
-<body data-loading>
-  <!-- Loading Screen -->
-  <div class="site-loader" aria-live="polite" aria-label="Loading portfolio">
-    <div class="loader-arc">
-      <span class="loader-text">Loading</span>
-    </div>
-  </div>
-
-  <!-- WebGL Canvas Background -->
+<body>
+  <!-- The press table: the rose plate is printed here, behind the sheet -->
   <canvas id="webgl-canvas" class="webgl-canvas"></canvas>
 
-  <!-- Rose Caption - plate line for the specimen (Desktop only) -->
+  <!-- Plate line for the specimen (desktop only) -->
   <div class="rose-caption" data-rose-caption>
     <span class="rose-species" data-rose-species>Rosa &times; odorata</span>
     <span class="rose-label" data-rose-label>ROSA &middot; PL. I</span>
   </div>
 
-  <!-- Menu Trigger - Glued to Frame Corner -->
-  <button class="menu-trigger" data-menu-trigger aria-label="Open menu">
-    <span class="menu-trigger-line"></span>
-    <span class="menu-trigger-line"></span>
-  </button>
+  <!-- ============================================================
+       THE SHEET - one leaf, pulled from the press.
+       A register gutter runs down the left: years for the chronology,
+       figure numbers for the work. Everything else is set against it.
+       ============================================================ -->
+  <main class="leaf" data-leaf>
 
-  <!-- Dropdown Menu - Glued below trigger -->
-  <nav class="dropdown-menu" data-dropdown-menu aria-hidden="true">
-    <a href="#hero" class="dropdown-link">Home</a>
-    <a href="#experience" class="dropdown-link">Experience</a>
-    <a href="#skills" class="dropdown-link">Tech Stack</a>
-    <a href="#projects" class="dropdown-link">Projects</a>
-    <a href="#contact" class="dropdown-link">Contact</a>
-  </nav>
+    <header class="leaf-head">
+      <p class="leaf-eyebrow">The portfolio of</p>
+      <h1 class="leaf-name">
+        Spencer Jireh <span class="leaf-name-last">Cebrian</span>
+      </h1>
+      <p class="leaf-role">Software Engineer</p>
+      <p class="leaf-blurb">
+        Backend-leaning software engineer building at the intersection of <strong>full-stack development</strong> and <strong>applied AI</strong>.
+      </p>
+      <p class="leaf-standing">
+        <strong>BS Computer Science</strong>, <em>Mapua University</em> (2025)
+      </p>
+    </header>
 
-  <!-- Printed Index - always-visible desktop nav in the void, top-right -->
-  <nav class="void-index" data-void-index aria-label="Index">
-    <a href="#hero" class="void-index-link" data-region="hero">Home</a>
-    <a href="#experience" class="void-index-link" data-region="experience">Experience</a>
-    <a href="#skills" class="void-index-link" data-region="skills">Tech Stack</a>
-    <a href="#projects" class="void-index-link" data-region="projects">Projects</a>
-    <a href="#contact" class="void-index-link" data-region="contact">Contact</a>
-  </nav>
+    <section class="block" data-rule="1" aria-labelledby="label-chronology">
+      <h2 class="block-label" id="label-chronology">Chronology</h2>
+      <ol class="register" data-register="experience">
+        <li class="register-row" data-experience="0">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">2024–</span>
+            <span class="register-body">
+              <span class="row-title">Junior Software Engineer</span>
+              <span class="row-sub">Stratpoint Technologies, Inc.</span>
+            </span>
+          </button>
+        </li>
 
-  <!-- Hero Section - Left Card -->
-  <section id="hero" class="section-framed section-left section-hero">
-    <div class="section-card">
-      <div class="hero-content">
-        <div class="hero-identity">
-          <p class="hero-eyebrow name-reveal">The portfolio of</p>
+        <li class="register-row" data-experience="1">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">2024</span>
+            <span class="register-body">
+              <span class="row-title">Java Intern</span>
+              <span class="row-sub">Stratpoint Technologies, Inc.</span>
+            </span>
+          </button>
+        </li>
 
-          <h1 class="hero-name name-reveal">
-            Spencer Jireh <span class="hero-name-last">Cebrian</span>
-          </h1>
+        <li class="register-row" data-experience="2">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">2022</span>
+            <span class="register-body">
+              <span class="row-title">Committee Chairperson</span>
+              <span class="row-sub">Junior Philippine Computer Society - Mapua University</span>
+            </span>
+          </button>
+        </li>
+      </ol>
+    </section>
 
-          <p class="hero-title name-reveal name-reveal-delay-1">
-            Software Engineer
-          </p>
-        </div>
+    <section class="block" data-rule="2" aria-labelledby="label-technologies">
+      <h2 class="block-label" id="label-technologies">Technologies</h2>
+      <p class="technologies" data-technologies><span>Python</span> <span>JavaScript/TypeScript</span> <span>React</span> <span>FastAPI</span> <span>PostgreSQL</span> <span>AWS</span> <span>Next.js</span> <span>Node.js</span> <span>Docker</span> <span>LangChain</span> <span>Spring Boot</span> <span>Kubernetes</span> <span>Express</span> <span>LangGraph</span> <span>Java</span> <span>TensorFlow</span> <span>MongoDB</span> <span>C++</span> <span>NestJS</span> <span>PHP</span> <span>Scikit-learn</span></p>
+    </section>
 
-        <div class="hero-blurb name-reveal name-reveal-delay-2">
-          <p>Backend-leaning software engineer building at the intersection of <strong>full-stack development</strong> and <strong>applied AI</strong>.</p>
-          <p>I build products end-to-end -- from backend architecture and infrastructure to frontend -- and integrate AI/ML where it makes the work better. Interested in agentic AI, financial systems, distributed systems, and self-hosting.</p>
-          <p><strong>BS Computer Science</strong>, <em>Mapua University</em> (2025).</p>
-        </div>
+    <section class="block" data-rule="3" aria-labelledby="label-projects">
+      <h2 class="block-label" id="label-projects">Projects</h2>
+      <ol class="register" data-register="project">
+        <li class="register-row" data-project="0">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">Fig. 01</span>
+            <span class="register-body">
+              <span class="row-title">Arxivian</span>
+              <span class="row-sub">Full Stack &middot; AI</span>
+            </span>
+          </button>
+        </li>
+        <li class="register-row" data-project="1">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">Fig. 02</span>
+            <span class="register-body">
+              <span class="row-title">EECE Consultation Hub</span>
+              <span class="row-sub">Web App &middot; Full Stack</span>
+            </span>
+          </button>
+        </li>
+        <li class="register-row" data-project="2">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">Fig. 03</span>
+            <span class="register-body">
+              <span class="row-title">Folionaut</span>
+              <span class="row-sub">Full Stack &middot; Backend</span>
+            </span>
+          </button>
+        </li>
+        <li class="register-row" data-project="3">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">Fig. 04</span>
+            <span class="register-body">
+              <span class="row-title">CytoLens</span>
+              <span class="row-sub">Machine Learning &middot; Healthcare</span>
+            </span>
+          </button>
+        </li>
+        <li class="register-row" data-project="4">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">Fig. 05</span>
+            <span class="register-body">
+              <span class="row-title">Quantum Cash</span>
+              <span class="row-sub">Microservices &middot; Backend</span>
+            </span>
+          </button>
+        </li>
+        <li class="register-row" data-project="5">
+          <button type="button" class="register-trigger">
+            <span class="register-mark">Fig. 06</span>
+            <span class="register-body">
+              <span class="row-title">Traffic Violation Detection</span>
+              <span class="row-sub">Research &middot; Deep Learning</span>
+            </span>
+          </button>
+        </li>
+      </ol>
+    </section>
 
-        <div class="hero-links name-reveal name-reveal-delay-3">
-          <a href="https://github.com/spencerjireh" target="_blank" rel="noopener noreferrer">github</a>
-          <span class="hero-links-separator">/</span>
-          <a href="https://www.linkedin.com/in/spencerjireh" target="_blank" rel="noopener noreferrer">linkedin</a>
-          <span class="hero-links-separator">/</span>
-          <a href="https://spencerjireh.github.io/myrendercv/Spencer_Jireh_Cebrian_CV.pdf" target="_blank" rel="noopener noreferrer">resume</a>
-          <span class="hero-links-separator">/</span>
-          <button type="button" class="hero-email-btn" data-copy-email="spencercebrian123@gmail.com">spencercebrian123@gmail.com</button>
-        </div>
+    <footer class="leaf-foot">
+      <p class="foot-links">
+        <a href="https://github.com/spencerjireh" target="_blank" rel="noopener noreferrer">github</a>
+        <span class="foot-sep">/</span>
+        <a href="https://www.linkedin.com/in/spencerjireh" target="_blank" rel="noopener noreferrer">linkedin</a>
+        <span class="foot-sep">/</span>
+        <a href="https://spencerjireh.github.io/myrendercv/Spencer_Jireh_Cebrian_CV.pdf" target="_blank" rel="noopener noreferrer">resume</a>
+        <span class="foot-sep">/</span>
+        <button type="button" class="foot-email" data-copy-email="spencercebrian123@gmail.com">spencercebrian123@gmail.com</button>
+      </p>
+      <p class="edition">A/P &middot; No. 1 of 1 &middot; MMXXVI</p>
+    </footer>
 
-        <p class="hero-edition name-reveal name-reveal-delay-3">A/P &middot; No. 1 of 1 &middot; MMXXVI</p>
+  </main>
+
+  <!-- ============================================================
+       THE SECOND SHEET
+       Every row on the leaf opens into this one. A running head
+       locates the sheet in its register and the arrows leaf
+       through the rest without going back to the first sheet.
+       Text sets in the main column; the sidebar carries the
+       apparatus — stock, links, notes.
+       ============================================================ -->
+  <aside class="detail-panel" data-detail-panel aria-hidden="true" role="dialog" aria-labelledby="panel-running-head" tabindex="-1">
+
+    <div class="panel-runner">
+      <p class="panel-running-head" id="panel-running-head" data-panel-running-head></p>
+      <div class="panel-marks">
+        <button type="button" class="panel-mark" data-panel-prev aria-label="Previous entry">&#8592;</button>
+        <button type="button" class="panel-mark" data-panel-next aria-label="Next entry">&#8594;</button>
+        <button type="button" class="panel-mark panel-mark-close" data-panel-close aria-label="Close">&#215;</button>
       </div>
     </div>
-  </section>
 
-  <!-- Continuous 38.2% column: experience, skills, projects share one frame + plate.
-       Not a <main> landmark — hero and contact sit outside this wrapper. -->
-  <div class="column-wrap">
-
-  <!-- Experience Section -->
-  <section id="experience" class="section-framed section-left">
-    <div class="section-card">
-      <p class="heading-eyebrow">Chronology</p>
-      <h2 class="section-heading">Experience</h2>
-
-      <div class="experience-list">
-        <div class="experience-item reveal" data-experience>
-          <span class="experience-year">2024 - Present</span>
-          <h3 class="experience-title">Junior Software Engineer</h3>
-          <p class="experience-company">Stratpoint Technologies, Inc.</p>
-          <!-- Hidden detail content -->
-          <div class="experience-detail-content" hidden>
-            <span data-title>Junior Software Engineer</span>
-            <span data-company>Stratpoint Technologies, Inc.</span>
-            <span data-duration>July 2024 - Present</span>
-            <span data-website>https://www.stratpoint.com</span>
-            <span data-description>Full-stack Engineer @ AI Labs, working on innovative AI-powered solutions and scalable applications.</span>
-            <span data-tech>Python, TypeScript, React, Next.js, FastAPI, AWS, PostgreSQL, Docker, LangChain</span>
-            <ul data-responsibilities>
-              <li>Develop and maintain AI-powered applications as part of the AI Labs team</li>
-              <li>Build scalable full-stack solutions using modern frameworks and cloud infrastructure</li>
-              <li>Implement LLM-based features and integrate various AI/ML models into production systems</li>
-              <li>Collaborate with cross-functional teams to deliver innovative software products</li>
-            </ul>
-          </div>
-        </div>
-
-        <div class="experience-item reveal" data-experience>
-          <span class="experience-year">Feb - Jul 2024</span>
-          <h3 class="experience-title">Java Intern</h3>
-          <p class="experience-company">Stratpoint Technologies, Inc.</p>
-          <!-- Hidden detail content -->
-          <div class="experience-detail-content" hidden>
-            <span data-title>Java Intern</span>
-            <span data-company>Stratpoint Technologies, Inc.</span>
-            <span data-duration>February 2024 - July 2024</span>
-            <span data-website>https://www.stratpoint.com</span>
-            <span data-description>Backend Development with Spring Boot & Node.js. DevOps practices using Kubernetes & Docker.</span>
-            <span data-tech>Java, Spring Boot, Node.js, NestJS, Kubernetes, Docker, PostgreSQL, MongoDB</span>
-            <ul data-responsibilities>
-              <li>Developed backend services using Spring Boot and Node.js frameworks</li>
-              <li>Implemented RESTful APIs and microservices architecture patterns</li>
-              <li>Gained hands-on experience with Kubernetes orchestration and Docker containerization</li>
-              <li>Participated in code reviews and agile development practices</li>
-            </ul>
-          </div>
-        </div>
-
-        <div class="experience-item reveal" data-experience>
-          <span class="experience-year">Aug 2022 - Jul 2023</span>
-          <h3 class="experience-title">Committee Chairperson</h3>
-          <p class="experience-company">Junior Philippine Computer Society - Mapua University</p>
-          <!-- Hidden detail content -->
-          <div class="experience-detail-content" hidden>
-            <span data-title>Committee Chairperson</span>
-            <span data-company>Junior Philippine Computer Society - Mapua University</span>
-            <span data-duration>August 2022 - July 2023</span>
-            <span data-website>https://www.mapua.edu.ph</span>
-            <span data-description>Project and Control Committee Chairperson. Creative Committee Chairperson.</span>
-            <span data-tech>Event Management, Leadership, Project Planning, Adobe Creative Suite, Figma</span>
-            <ul data-responsibilities>
-              <li>Led the Project and Control Committee, overseeing event logistics and execution</li>
-              <li>Served as Creative Committee Chairperson, directing visual design and branding</li>
-              <li>Coordinated with university administration and external sponsors</li>
-              <li>Managed team of committee members and delegated tasks effectively</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Skills Section -->
-  <section id="skills" class="section-framed section-left">
-    <div class="section-card">
-      <p class="heading-eyebrow">Materials</p>
-      <h2 class="section-heading">Tech Stack</h2>
-
-      <div class="skills-tiered">
-        <!-- Primary Stack -->
-        <div class="skill-tier reveal">
-          <h3 class="skill-tier-title">I. Primary Stack</h3>
-          <p class="skill-tier-subtitle">Daily drivers in production</p>
-          <div class="skill-items">
-            <button class="skill-item" data-skill>
-              <span class="skill-name">Python</span>
-              <span class="skill-context" hidden>3+ years. FastAPI backends, ML pipelines, LangChain agents. Primary language at AI Labs.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">TypeScript</span>
-              <span class="skill-context" hidden>2+ years. React/Next.js frontends, Node.js services. Strict typing advocate.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">React</span>
-              <span class="skill-context" hidden>Next.js, React Query, Zustand. Built consultation platform serving 900+ users.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">FastAPI</span>
-              <span class="skill-context" hidden>Production APIs at Stratpoint. Async patterns, Pydantic validation, OpenAPI.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">PostgreSQL</span>
-              <span class="skill-context" hidden>Primary database. Complex queries, migrations, used across all major projects.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">AWS</span>
-              <span class="skill-context" hidden>EC2, S3, Lambda, RDS. Production deployments and CI/CD pipelines.</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Extended Toolkit -->
-        <div class="skill-tier reveal">
-          <h3 class="skill-tier-title">II. Extended Toolkit</h3>
-          <p class="skill-tier-subtitle">Confident proficiency</p>
-          <div class="skill-items">
-            <button class="skill-item" data-skill>
-              <span class="skill-name">Next.js</span>
-              <span class="skill-context" hidden>App Router, SSR/SSG, API routes. Current frontend framework of choice.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">Node.js</span>
-              <span class="skill-context" hidden>Express, NestJS backends. Microservices architecture at Stratpoint internship.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">Docker</span>
-              <span class="skill-context" hidden>Containerized deployments, multi-stage builds, compose for local dev.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">LangChain</span>
-              <span class="skill-context" hidden>LLM orchestration, RAG pipelines, agent frameworks at AI Labs.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">Spring Boot</span>
-              <span class="skill-context" hidden>Java internship focus. RESTful services, JPA, microservices patterns.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">Kubernetes</span>
-              <span class="skill-context" hidden>Container orchestration, deployments, services. Hands-on during internship.</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Familiar With -->
-        <div class="skill-tier reveal">
-          <h3 class="skill-tier-title">III. Familiar With</h3>
-          <p class="skill-tier-subtitle">Project experience</p>
-          <div class="skill-items">
-            <button class="skill-item" data-skill>
-              <span class="skill-name">TensorFlow</span>
-              <span class="skill-context" hidden>Deep learning research. Traffic violation detection, breast cancer prediction models.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">MongoDB</span>
-              <span class="skill-context" hidden>Document stores for appropriate use cases. Used alongside PostgreSQL.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">Java</span>
-              <span class="skill-context" hidden>Backend development during Stratpoint internship. Spring ecosystem.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">C++</span>
-              <span class="skill-context" hidden>Systems programming coursework. Algorithm implementations.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">NestJS</span>
-              <span class="skill-context" hidden>TypeScript backend framework. Modular architecture, decorators.</span>
-            </button>
-            <button class="skill-item" data-skill>
-              <span class="skill-name">PHP</span>
-              <span class="skill-context" hidden>Legacy project maintenance. Laravel basics.</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Projects heading anchor (actual project sections injected dynamically by renderers.ts) -->
-  <section id="projects" class="section-framed section-left section-projects-heading">
-    <div class="section-card">
-      <p class="heading-eyebrow">Impressions</p>
-      <h2 class="section-heading">Projects</h2>
-      <p class="projects-lede">Selected work spanning full-stack development, machine learning, and research.</p>
-    </div>
-  </section>
-
-  </div><!-- /.column-wrap -->
-
-  <!-- Detail Panel - fixed right-side, serves both experience + project items -->
-  <aside class="detail-panel" data-detail-panel aria-hidden="true">
-    <button class="panel-close-btn" data-panel-close aria-label="Close details">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M18 6L6 18M6 6l12 12"/>
-      </svg>
-    </button>
-    <div class="panel-content">
+    <div class="panel-content" data-panel-scroll>
 
       <!-- Experience block -->
       <div class="panel-block panel-block-experience">
@@ -386,20 +191,24 @@
           <p class="panel-company" data-panel-company></p>
           <p class="panel-duration" data-panel-duration></p>
         </header>
-        <div class="panel-body">
-          <p class="panel-description" data-panel-description></p>
-          <div class="panel-section">
-            <h4 class="panel-section-title">Responsibilities</h4>
-            <ul class="panel-responsibilities" data-panel-responsibilities></ul>
+        <div class="panel-columns">
+          <div class="panel-main">
+            <p class="panel-description" data-panel-description></p>
+            <div class="panel-section">
+              <h4 class="panel-section-title">Responsibilities</h4>
+              <ul class="panel-responsibilities" data-panel-responsibilities></ul>
+            </div>
           </div>
-          <div class="panel-section">
-            <h4 class="panel-section-title">Tech Stack</h4>
-            <p class="panel-tech" data-panel-tech></p>
-          </div>
+          <aside class="panel-side">
+            <div class="panel-section">
+              <h4 class="panel-section-title">Tech Stack</h4>
+              <ul class="panel-stock" data-panel-tech></ul>
+            </div>
+            <div class="panel-section">
+              <a class="panel-link" data-panel-link target="_blank" rel="noopener noreferrer">Visit Company</a>
+            </div>
+          </aside>
         </div>
-        <footer class="panel-footer">
-          <a class="panel-link" data-panel-link target="_blank" rel="noopener noreferrer">Visit Company</a>
-        </footer>
       </div>
 
       <!-- Project block -->
@@ -409,53 +218,36 @@
           <h3 class="panel-title" data-panel-project-title></h3>
           <div class="panel-project-tags" data-panel-project-tags></div>
         </header>
-        <div class="panel-body">
-          <div class="panel-project-descriptions" data-panel-project-descriptions></div>
-          <div class="panel-section">
-            <h4 class="panel-section-title" data-panel-project-highlights-title>Key Highlights</h4>
-            <ul class="panel-project-highlights" data-panel-project-highlights></ul>
+        <div class="panel-columns">
+          <div class="panel-main">
+            <div class="panel-project-descriptions" data-panel-project-descriptions></div>
+            <div class="panel-section">
+              <h4 class="panel-section-title" data-panel-project-highlights-title>Key Highlights</h4>
+              <ul class="panel-project-highlights" data-panel-project-highlights></ul>
+            </div>
           </div>
-          <div class="panel-section">
-            <h4 class="panel-section-title">Tech Stack</h4>
-            <ul class="panel-project-tech" data-panel-project-tech></ul>
-          </div>
-          <div class="panel-project-extra" data-panel-project-extra></div>
+          <aside class="panel-side">
+            <div class="panel-section">
+              <h4 class="panel-section-title">Tech Stack</h4>
+              <ul class="panel-stock" data-panel-project-tech></ul>
+            </div>
+            <div class="panel-project-extra" data-panel-project-extra></div>
+            <div class="panel-section">
+              <div class="panel-project-links" data-panel-project-links></div>
+              <p class="panel-project-note" data-panel-project-note></p>
+            </div>
+          </aside>
         </div>
-        <footer class="panel-footer">
-          <div class="panel-project-links" data-panel-project-links></div>
-          <p class="panel-project-note" data-panel-project-note></p>
-        </footer>
       </div>
 
     </div>
+
+    <!-- The catchword: the printer's signal that the sheet continues.
+         Set from the next section still below the fold. -->
+    <p class="panel-catchword" data-panel-catchword aria-hidden="true"></p>
+
   </aside>
 
-  <!-- Contact Section - Full Width Bottom -->
-  <section id="contact" class="section-framed section-full section-contact">
-    <div class="section-card">
-      <div class="contact-band reveal">
-        <div class="contact-band-left">
-          <p class="contact-colophon-label">Colophon</p>
-          <h2 class="contact-band-title">Let's Connect</h2>
-          <p class="contact-band-subtitle">Available for opportunities</p>
-        </div>
-        <div class="contact-band-right">
-          <a href="mailto:spencercebrian123@gmail.com" class="contact-band-link">spencercebrian123@gmail.com</a>
-          <div class="contact-band-social">
-            <a href="https://github.com/spencerjireh" target="_blank" rel="noopener noreferrer">GitHub</a>
-            <span class="contact-separator">&middot;</span>
-            <a href="https://www.linkedin.com/in/spencerjireh" target="_blank" rel="noopener noreferrer">LinkedIn</a>
-          </div>
-        </div>
-      </div>
-      <div class="contact-footer-row">
-        <a href="#hero" class="back-to-top">↑ Back to top</a>
-        <p class="contact-footer">© 2026 Spencer Jireh G. Cebrian</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- Main JavaScript (Module) -->
   <script type="module" src="/js/main.ts"></script>
 </body>
 </html>

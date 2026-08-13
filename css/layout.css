@@ -1,107 +1,59 @@
-/* Layout System */
-/* Printed Proofs: solid bone sheets laid on the dark press table.
-   The table has no frame — sheets carry their own edges. */
+/* Layout */
+/* One sheet on the press table. The leaf is a single bone leaf pinned to the
+   left of the void; the rose is printed on the table beside it. The detail
+   panel is the second sheet, laid over the first.
+
+   --sheet-w is the single source of truth for the leaf's width. It carries a
+   percentage, so it resolves against each element's own containing block:
+   the body for the leaf, the viewport for the fixed panel. */
 
 @layer layout {
-  /* ========================================
-     TABLE MARGIN TOKENS
-     (gap between a sheet and the viewport edge)
-     ======================================== */
   :root {
     --frame-size: 12px;
-    --frame-size-x: 10px;
-    --frame-size-y: 0px;
+
+    /* The leaf: 38.2% of the table, capped so the measure stays readable
+       on wide displays rather than stretching the Courier runs. */
+    --sheet-w: min(calc((100% - 2 * var(--frame-size)) * var(--column-ratio)), 34rem);
+
+    /* The register gutter: sized for "Fig. 01", the longest mark it carries
+       now that the chronology sets start years rather than full spans. */
+    --register-gutter: 4.2rem;
+
+    /* How far the second sheet laps over the first */
+    --sheet-lap: 24px;
   }
 
   @media (min-width: 640px) {
     :root {
       --frame-size: 16px;
-      --frame-size-x: 16px;
-      --frame-size-y: 16px;
     }
   }
 
   @media (min-width: 1024px) {
     :root {
       --frame-size: 24px;
-      --frame-size-x: 24px;
-      --frame-size-y: 24px;
     }
   }
 
   /* ========================================
-     MAIN CONTENT WRAPPER
+     THE LEAF
+     Full width up to the desktop breakpoint,
+     where it takes its 38.2% column of table.
      ======================================== */
-  html {
-    scroll-behavior: smooth;
-  }
-
-  /* ========================================
-     FRAMED SECTIONS
-     Hero and contact take full viewport height;
-     column sections (experience/skills/projects)
-     grow to content inside .column-wrap.
-     ======================================== */
-  .section-framed {
-    position: relative;
-    display: flex;
-    align-items: stretch; /* Sheets fill full height */
-    padding: var(--frame-size-y) var(--frame-size-x);
-  }
-
-  @media (min-width: 640px) {
-    .section-framed {
-      padding: var(--frame-size);
-    }
-  }
-
-  @media (max-width: 639px) {
-    /* Void gap between sheets on mobile (projects zone flows together) */
-    .section-framed:not(.section-contact):not(.section-projects-heading):not(.section-project) {
-      margin-block-end: var(--space-6);
-    }
-
-    .section-contact {
-      margin-block-start: var(--space-6);
-    }
-  }
-
-  /* Left aligned sheet */
-  .section-framed.section-left {
-    justify-content: flex-start;
-  }
-
-  /* Right aligned sheet */
-  .section-framed.section-right {
-    justify-content: flex-end;
-  }
-
-  /* Full width sheet */
-  .section-framed.section-full {
-    justify-content: stretch;
-  }
-
-  /* ========================================
-     SECTION SHEETS - Solid paper on the table
-     ======================================== */
-  .section-card {
+  .leaf {
     position: relative;
     background: var(--bone);
     color: var(--ink);
-    border: none;
-    box-shadow: none;
-    padding: var(--space-5) var(--space-4);
-    width: 100%;
-    margin: 0;
+    margin: var(--frame-size);
+    padding: var(--space-6) var(--space-5);
+    min-height: calc(100dvh - 2 * var(--frame-size));
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    max-height: none;
+    gap: var(--space-3);
   }
 
-  /* Plate mark: the fine inset rule on discrete sheets */
-  .section-hero .section-card::before,
-  .section-contact .section-card::before {
+  /* The plate mark: the fine rule bitten into the sheet inside its edge */
+  .leaf::before {
     content: '';
     position: absolute;
     inset: var(--plate-inset);
@@ -110,150 +62,131 @@
   }
 
   @media (min-width: 640px) {
-    .section-card {
-      padding: var(--space-10) var(--space-8);
-    }
-  }
-
-  @media (min-width: 1024px) {
-    .section-card {
-      padding: var(--space-6) var(--space-5);
-    }
-
-    /* Full width: colophon strip spans the table */
-    .section-full .section-card {
-      width: 100%;
-    }
-  }
-
-  @media (min-width: 1280px) {
-    .section-card {
-      padding: var(--space-6);
-    }
-  }
-
-  /* Section heading stays fixed at top of sheet */
-  .section-heading {
-    flex-shrink: 0;
-  }
-
-  /* Content containers flow naturally — sheets grow to content */
-  .experience-list,
-  .skills-tiered,
-  .projects-compact {
-    flex: 1;
-  }
-
-  /* Non-hero/contact sheets align content to top */
-  .section-framed:not(.section-hero):not(.section-contact) .section-card {
-    justify-content: flex-start;
-  }
-
-  /* ========================================
-     HERO SECTION - the title leaf
-     A full-height sheet; the next sheet peeks
-     below it to signal "scroll".
-     ======================================== */
-  .section-hero {
-    min-height: 100vh;
-    min-height: 100dvh;
-  }
-
-  /* Mobile: hero fills viewport with centered content */
-  @media (max-width: 639px) {
-    .section-hero .section-card {
-      justify-content: center;
-      min-height: calc(100dvh - 2 * var(--frame-size-x));
-    }
-  }
-
-  @media (min-width: 1024px) {
-    .section-hero {
-      /* Shrink so a strip of the column sheet peeks into view below */
-      min-height: calc(100vh - 40px);
-      min-height: calc(100dvh - 40px);
-    }
-
-    .section-hero .section-card {
-      width: calc(var(--column-ratio) * 100%);
-      padding-block: var(--space-8);
-    }
-  }
-
-  /* ========================================
-     COLUMN SHEET (desktop only)
-     A 38.2%-wide continuous bone sheet holding
-     experience, skills, and projects — the text
-     block of the folio. Separate leaf from hero.
-     ======================================== */
-  .column-wrap {
-    display: block;
-  }
-
-  @media (min-width: 1024px) {
-    .column-wrap {
-      position: relative;
-      margin-left: var(--frame-size);
-      /* Matches the hero sheet width exactly — single source of truth in --column-ratio */
-      width: calc((100% - 2 * var(--frame-size)) * var(--column-ratio));
-      background: var(--bone);
-      color: var(--ink);
-    }
-
-    /* Column sections inside the sheet: transparent, borderless. */
-    .column-wrap .section-framed {
-      padding: 0;
-      min-height: auto;
-    }
-
-    .column-wrap .section-card {
-      width: 100%;
-      background: transparent;
-      border: none;
-      box-shadow: none;
+    .leaf {
       padding: var(--space-8) var(--space-6);
     }
   }
 
+  @media (min-width: 1024px) {
+    .leaf {
+      width: var(--sheet-w);
+      padding: var(--space-4) var(--space-5);
+    }
+  }
+
+  /* The colophon sits at the foot of the leaf, not after the last block */
+  .leaf-foot {
+    margin-block-start: auto;
+    padding-block-start: var(--space-4);
+  }
+
   /* ========================================
-     CONTACT SECTION - the colophon strip
-     Desktop: takes its own 100vh with the sheet
-     pinned to the bottom of the table.
-     Mobile: natural flow.
+     BLOCKS
+     Each opens on a printed rule. The rule is
+     a pseudo-element, not a border, so the
+     load sequence can draw it left to right.
      ======================================== */
-  .section-contact .section-card {
-    flex: none;
-    padding-block: var(--space-5);
-    justify-content: center;
+  .block {
+    position: relative;
+    padding-block-start: var(--space-3);
+  }
+
+  .block::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: 1px;
+    background: var(--ink);
+    transform-origin: left center;
+  }
+
+  /* ========================================
+     THE REGISTER
+     Mark in the gutter, entry against it.
+     ======================================== */
+  .register-trigger {
+    display: grid;
+    grid-template-columns: var(--register-gutter) 1fr;
+    align-items: baseline;
+    gap: var(--space-3);
+    width: 100%;
+    text-align: start;
+    padding: 3px var(--space-2) 3px 1.5em;
+    margin-inline: -0.5em;
+    position: relative;
   }
 
   @media (max-width: 639px) {
-    .section-contact {
-      min-height: auto;
-    }
-
-    .section-contact .section-card {
-      min-height: 38.2dvh; /* Golden ratio minimum */
+    .register-trigger {
+      grid-template-columns: 1fr;
+      gap: 3px;
     }
   }
 
+  /* ========================================
+     THE SECOND SHEET
+     Desktop: laid over the leaf's right edge.
+     Below that: a full sheet from the foot.
+
+     A column stack: runner, then the scrolling
+     text, then the catchword at the foot. Only
+     the middle band scrolls, so the running
+     head and the catchword stay put.
+     ======================================== */
+  .detail-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    background: var(--bone);
+    color: var(--ink);
+    padding: var(--space-5) var(--space-4) var(--space-4);
+  }
+
   @media (min-width: 640px) {
-    .section-contact .section-card {
-      padding-block: var(--space-6);
+    .detail-panel {
+      padding: var(--space-6) var(--space-8) var(--space-5);
     }
   }
 
   @media (min-width: 1024px) {
-    .section-contact {
-      min-height: 100vh;
-      min-height: 100dvh;
-      align-items: flex-end; /* Pin the colophon sheet to the bottom */
-    }
-
-    .section-contact .section-card {
-      width: 100%;
-      padding-block: var(--space-8);
+    .detail-panel {
+      inset: var(--frame-size) var(--frame-size) var(--frame-size) auto;
+      left: calc(var(--frame-size) + var(--sheet-w) - var(--sheet-lap));
+      /* A sheet has a size. Past this the table simply shows more of itself,
+         rather than the text stretching to fill the display. */
+      max-width: 62rem;
+      box-shadow: var(--shadow-sheet);
     }
   }
 
+  /* ========================================
+     THE TWO COLUMNS
+     Text sets in the main column; the sidebar
+     carries the apparatus — stock, links, notes.
+     ======================================== */
+  .panel-columns {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  @media (min-width: 1024px) {
+    .panel-columns {
+      grid-template-columns: minmax(0, 1fr) minmax(10rem, 13rem);
+      gap: var(--space-8);
+    }
+  }
+
+  /* The second sheet carries the same plate mark as the first */
+  .detail-panel::before {
+    content: '';
+    position: absolute;
+    inset: var(--plate-inset);
+    border: 1px solid var(--ink);
+    pointer-events: none;
+  }
 }

@@ -48,9 +48,10 @@
                 color 300ms var(--ease-out);
   }
 
-  /* Text selection inverts, like a print negative */
+  /* Text selection is rubricated: a block of the rose's own red, bone text.
+     The one inversion that carries the second ink -- ephemeral by nature. */
   ::selection {
-    background: var(--ink);
+    background: var(--rubric);
     color: var(--bone);
   }
 
@@ -108,12 +109,6 @@
   table {
     border-collapse: collapse;
     border-spacing: 0;
-  }
-
-  /* Create a root stacking context */
-  #root,
-  #__next {
-    isolation: isolate;
   }
 
   /* Improve focus visibility */

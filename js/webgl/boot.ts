@@ -1,0 +1,53 @@
+/**
+ * WebGL boot
+ *
+ * Everything that pulls in three.js lives behind this module so it lands in
+ * its own chunk. main.ts imports it dynamically once the sheet has painted:
+ * the rose is the heaviest asset on the page and the least urgent, and the
+ * type must never wait on it.
+ */
+
+import { initRoseCaption } from '../ui/rose-caption';
+import { SceneController } from './scene-controller';
+import { ThreeManager } from './three-manager';
+
+export interface RoseHandle {
+  dispose(): void;
+}
+
+export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | null {
+  const canvas = document.getElementById('webgl-canvas') as HTMLCanvasElement | null;
+  if (!canvas) return null;
+
+  try {
+    const threeManager = new ThreeManager({ canvas, isMobile });
+
+    if (threeManager.webglVersion === 0) {
+      canvas.style.display = 'none';
+      return null;
+    }
+
+    const sceneController = new SceneController(threeManager, { staticMode });
+    sceneController.start();
+
+    const captionDispose = initRoseCaption({ sceneController });
+
+    // Print-tuning instrument; the dynamic import keeps it out of the
+    // production bundle entirely rather than merely unreachable.
+    if (import.meta.env.DEV) {
+      import('./rose-probe').then(({ installRoseProbe }) => installRoseProbe(threeManager));
+    }
+
+    return {
+      dispose() {
+        captionDispose();
+        sceneController.dispose();
+        threeManager.dispose();
+      },
+    };
+  } catch (error) {
+    console.error('Failed to initialize WebGL:', error);
+    canvas.style.display = 'none';
+    return null;
+  }
+}

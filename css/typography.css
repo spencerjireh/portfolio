@@ -1,174 +1,73 @@
-/* Typography System */
-/* Google Fonts: Anonymous Pro (loaded in HTML) */
+/* Typography */
+/* Two faces, self-hosted (latin subset), four files, 70KB total:
+   Sorts Mill Goudy sets the text, Courier Prime sets the marks.
+   Neither family ships a bold — hierarchy on the sheet comes from
+   size, italic, caps, and which of the two faces a thing is set in. */
+
+@font-face {
+  font-family: 'Sorts Mill Goudy';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/sorts-mill-goudy-regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Sorts Mill Goudy';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/sorts-mill-goudy-italic.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Courier Prime';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/courier-prime-regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Courier Prime';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/courier-prime-italic.woff2') format('woff2');
+}
 
 @layer base {
-  /* ========================================
-     HEADINGS
-     ======================================== */
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6 {
-    font-family: var(--font-display);
-    font-weight: 400; /* Sorts Mill Goudy ships regular + italic only */
-    line-height: var(--leading-tight);
-    letter-spacing: 0;
-  }
-
-  h1 {
-    font-size: clamp(var(--text-4xl), 5vw, var(--text-6xl));
-    margin-block-end: var(--space-6);
-  }
-
-  h2 {
-    font-size: clamp(var(--text-3xl), 4vw, var(--text-5xl));
-    margin-block-end: var(--space-5);
-  }
-
-  h3 {
-    font-size: clamp(var(--text-2xl), 3vw, var(--text-4xl));
-    margin-block-end: var(--space-4);
-  }
-
-  h4 {
-    font-size: clamp(var(--text-xl), 2.5vw, var(--text-3xl));
-    margin-block-end: var(--space-3);
-  }
-
-  h5 {
-    font-size: clamp(var(--text-lg), 2vw, var(--text-2xl));
-    margin-block-end: var(--space-3);
-  }
-
-  h6 {
-    font-size: clamp(var(--text-base), 1.5vw, var(--text-xl));
-    margin-block-end: var(--space-2);
-  }
-
-  /* ========================================
-     BODY TEXT
-     ======================================== */
   body {
     font-family: var(--font-serif);
-  }
-
-  p {
-    font-family: var(--font-serif);
     font-size: var(--text-base);
-    line-height: var(--leading-relaxed);
-    margin-block-end: var(--space-4);
-  }
-
-  p:last-child {
-    margin-block-end: 0;
-  }
-
-  /* Font family utilities */
-  .font-serif {
-    font-family: var(--font-serif);
-  }
-
-  .font-display {
-    font-family: var(--font-display);
-  }
-
-  /* ========================================
-     TEXT UTILITIES
-     ======================================== */
-  .text-xs {
-    font-size: var(--text-xs);
-  }
-
-  .text-sm {
-    font-size: var(--text-sm);
-  }
-
-  .text-base {
-    font-size: var(--text-base);
-  }
-
-  .text-lg {
-    font-size: var(--text-lg);
-  }
-
-  .text-xl {
-    font-size: var(--text-xl);
-  }
-
-  .text-2xl {
-    font-size: var(--text-2xl);
-  }
-
-  .text-3xl {
-    font-size: var(--text-3xl);
-  }
-
-  .text-4xl {
-    font-size: var(--text-4xl);
-  }
-
-  .text-5xl {
-    font-size: var(--text-5xl);
-  }
-
-  .text-6xl {
-    font-size: var(--text-6xl);
-  }
-
-  /* Weight utilities */
-  .font-regular {
-    font-weight: var(--font-regular);
-  }
-
-  .font-bold {
-    font-weight: var(--font-bold);
-  }
-
-  /* Leading utilities */
-  .leading-tight {
-    line-height: var(--leading-tight);
-  }
-
-  .leading-normal {
     line-height: var(--leading-normal);
   }
 
-  .leading-relaxed {
-    line-height: var(--leading-relaxed);
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    line-height: var(--leading-tight);
+    letter-spacing: 0;
+    margin: 0;
   }
 
-  /* Text color utilities */
-  .text-primary {
-    color: var(--text-primary);
+  p {
+    margin: 0;
   }
 
-  .text-secondary {
-    color: var(--text-secondary);
+  /* Goudy ships no bold cut. Rather than let the browser fake one, emphasis
+     is set the way compositors handled it in faces without a bold: sperrsatz,
+     letterspaced roman. Stays in the family, stays two-tone. */
+  strong {
+    font-weight: 400;
+    letter-spacing: 0.09em;
+    margin-inline-end: -0.09em; /* absorb the trailing space the tracking adds */
   }
 
-  .text-tertiary {
-    color: var(--text-tertiary);
-  }
-
-  .text-muted {
-    color: var(--text-muted);
-  }
-
-  /* ========================================
-     RESPONSIVE FLUID TYPOGRAPHY
-     Uses clamp() for automatic scaling
-     ======================================== */
-  .fluid-text {
-    font-size: clamp(var(--text-base), 2vw, var(--text-lg));
-  }
-
-  .fluid-heading {
-    font-size: clamp(var(--text-2xl), 4vw, var(--text-4xl));
-  }
-
-  .fluid-display {
-    font-size: clamp(var(--text-4xl), 6vw, var(--text-6xl));
+  em {
+    font-style: italic;
   }
 }

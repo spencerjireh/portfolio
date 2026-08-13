@@ -1,313 +1,43 @@
 /* Animations */
-/* Refined, subtle animations for minimalist aesthetic */
+/* The sheet does not fade in. It is already printed when it arrives — which is
+   the whole point of putting the type in the HTML — and a staggered reveal
+   would hold the text back behind its own delay. (Measured: an earlier version
+   that struck each element in turn pushed LCP from ~70ms to ~1020ms, because
+   an element at opacity 0 has not painted as far as the browser is concerned.)
+
+   What is left is the one thing that costs nothing: the rules are drawn across
+   the sheet, and the plate mark is bitten in last. Neither is a paint candidate
+   — both are pseudo-elements — so the sequence reads without delaying a word. */
 
 @layer animations {
-  /* ========================================
-     KEYFRAMES
-     ======================================== */
+  @keyframes rule-draw {
+    from {
+      transform: scaleX(0);
+    }
+  }
 
-  /* Editorial reveal animation - slower, more refined */
-  @keyframes gentle-reveal {
-    0% {
+  @keyframes plate-bite {
+    from {
       opacity: 0;
-      transform: translateY(40px);
-    }
-    100% {
-      opacity: 1;
-      transform: translateY(0);
     }
   }
 
-  /* Fade in animation for general elements */
-  @keyframes fade-in {
-    0% {
-      opacity: 0;
-      transform: translateY(20px);
-    }
-    100% {
-      opacity: 1;
-      transform: translateY(0);
-    }
+  .block::before {
+    animation: rule-draw 620ms var(--ease-out) backwards;
   }
 
-  /* Subtle scale in */
-  @keyframes scale-in {
-    0% {
-      opacity: 0;
-      transform: scale(0.95);
-    }
-    100% {
-      opacity: 1;
-      transform: scale(1);
-    }
+  .block[data-rule='1']::before { animation-delay: 120ms; }
+  .block[data-rule='2']::before { animation-delay: 230ms; }
+  .block[data-rule='3']::before { animation-delay: 340ms; }
+
+  .leaf::before {
+    animation: plate-bite 700ms var(--ease-out) 620ms backwards;
   }
 
-  /* Editorial slide in from left */
-  @keyframes slide-in-left {
-    0% {
-      opacity: 0;
-      transform: translateX(-30px);
-    }
-    100% {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-
-  /* Editorial slide in from right */
-  @keyframes slide-in-right {
-    0% {
-      opacity: 0;
-      transform: translateX(30px);
-    }
-    100% {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-
-  /* ========================================
-     ANIMATION CLASSES - Editorial Refined
-     ======================================== */
-
-  /* Name reveal with stagger - snappier timing */
-  .name-reveal {
-    opacity: 0;
-    animation: gentle-reveal 1s cubic-bezier(0.23, 1, 0.32, 1) forwards;
-  }
-
-  .name-reveal-delay-1 {
-    animation-delay: 0.2s;
-  }
-
-  .name-reveal-delay-2 {
-    animation-delay: 0.4s;
-  }
-
-  .name-reveal-delay-3 {
-    animation-delay: 0.6s;
-  }
-
-  /* Fade in */
-  .fade-in {
-    animation: fade-in 1s var(--ease-out);
-  }
-
-  .fade-in-slow {
-    animation: fade-in 1.4s var(--ease-out);
-  }
-
-  /* Scale in */
-  .scale-in {
-    animation: scale-in 0.8s var(--ease-out);
-  }
-
-  /* Slide in animations */
-  .slide-in-left {
-    animation: slide-in-left 1s var(--ease-out);
-  }
-
-  .slide-in-right {
-    animation: slide-in-right 1s var(--ease-out);
-  }
-
-  /* ========================================
-     INTERSECTION OBSERVER REVEALS
-     Applied via JavaScript - Editorial timing
-     ======================================== */
-  .reveal {
-    opacity: 0;
-    transform: translateY(40px);
-    transition: opacity 0.8s cubic-bezier(0.23, 1, 0.32, 1),
-                transform 0.8s cubic-bezier(0.23, 1, 0.32, 1);
-  }
-
-  .reveal.is-visible {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  /* Stagger delays for multiple reveals - slower for editorial feel */
-  .reveal-delay-1 {
-    transition-delay: 150ms;
-  }
-
-  .reveal-delay-2 {
-    transition-delay: 300ms;
-  }
-
-  .reveal-delay-3 {
-    transition-delay: 450ms;
-  }
-
-  .reveal-delay-4 {
-    transition-delay: 600ms;
-  }
-
-  /* Experience stagger animation */
-  .experience-item:nth-child(1).reveal { transition-delay: 0ms; }
-  .experience-item:nth-child(2).reveal { transition-delay: 100ms; }
-  .experience-item:nth-child(3).reveal { transition-delay: 200ms; }
-
-  /* Project row stagger animation */
-  .project-row:nth-child(1).reveal { transition-delay: 0ms; }
-  .project-row:nth-child(2).reveal { transition-delay: 100ms; }
-  .project-row:nth-child(3).reveal { transition-delay: 200ms; }
-  .project-row:nth-child(4).reveal { transition-delay: 300ms; }
-
-  /* Skills group stagger */
-  .skill-group:nth-child(1).reveal { transition-delay: 0ms; }
-  .skill-group:nth-child(2).reveal { transition-delay: 100ms; }
-  .skill-group:nth-child(3).reveal { transition-delay: 200ms; }
-
-  /* ========================================
-     HOVER ANIMATIONS
-     ======================================== */
-
-  /* Subtle lift on hover */
-  .hover-lift {
-    transition: transform var(--transition-slow) var(--ease-out),
-                box-shadow var(--transition-slow) var(--ease-out);
-  }
-
-  .hover-lift:hover {
-    transform: translateY(-3px);
-    box-shadow: var(--shadow-md);
-  }
-
-  /* Stronger lift for project cards */
-  .hover-lift-strong {
-    transition: transform var(--transition-slow) var(--ease-out),
-                box-shadow var(--transition-slow) var(--ease-out);
-  }
-
-  .hover-lift-strong:hover {
-    transform: translateY(-6px) scale(1.02);
-    box-shadow: var(--shadow-xl);
-  }
-
-  /* Scale on hover */
-  .hover-scale {
-    transition: transform var(--transition-base) var(--ease-out);
-  }
-
-  .hover-scale:hover {
-    transform: scale(1.05);
-  }
-
-  /* Subtle brightness on hover */
-  .hover-brighten {
-    transition: filter var(--transition-base) var(--ease-out);
-  }
-
-  .hover-brighten:hover {
-    filter: brightness(1.1);
-  }
-
-  /* ========================================
-     BUTTON PRESS FEEDBACK
-     ======================================== */
-  .active-scale {
-    transition: transform var(--transition-fast) var(--ease-out);
-  }
-
-  .active-scale:active {
-    transform: scale(0.98);
-  }
-
-  /* ========================================
-     TRANSITIONS
-     ======================================== */
-
-  /* Smooth color transitions */
-  .transition-colors {
-    transition: background-color var(--transition-base) var(--ease-out),
-                color var(--transition-base) var(--ease-out),
-                border-color var(--transition-base) var(--ease-out);
-  }
-
-  /* All transitions */
-  .transition-all {
-    transition: all var(--transition-base) var(--ease-out);
-  }
-
-  /* Transform only */
-  .transition-transform {
-    transition: transform var(--transition-base) var(--ease-out);
-  }
-
-  /* Opacity only */
-  .transition-opacity {
-    transition: opacity var(--transition-base) var(--ease-out);
-  }
-
-  /* ========================================
-     LOADING STATES
-     ======================================== */
-  .skeleton {
-    background: linear-gradient(
-      90deg,
-      var(--bg-secondary) 0%,
-      var(--bg-subtle) 50%,
-      var(--bg-secondary) 100%
-    );
-    background-size: 200% 100%;
-    animation: skeleton-loading 1.5s ease-in-out infinite;
-  }
-
-  @keyframes skeleton-loading {
-    0% {
-      background-position: 200% 0;
-    }
-    100% {
-      background-position: -200% 0;
-    }
-  }
-
-  /* ========================================
-     REDUCED MOTION
-     Disable animations for users who prefer reduced motion
-     ======================================== */
   @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
-
-    .reveal {
-      opacity: 1 !important;
-      transform: none !important;
-    }
-
-    .name-reveal {
-      opacity: 1 !important;
-      animation: none !important;
-    }
-
-    .hover-lift:hover,
-    .hover-lift-strong:hover {
-      transform: none !important;
+    .block::before,
+    .leaf::before {
+      animation: none;
     }
   }
-
-  /* ========================================
-     UTILITY CLASSES
-     ======================================== */
-
-  /* Remove animations */
-  .no-animation {
-    animation: none !important;
-    transition: none !important;
-  }
-
-  /* Delay utilities */
-  .delay-100 { animation-delay: 100ms; }
-  .delay-200 { animation-delay: 200ms; }
-  .delay-300 { animation-delay: 300ms; }
-  .delay-400 { animation-delay: 400ms; }
-  .delay-500 { animation-delay: 500ms; }
-  .delay-600 { animation-delay: 600ms; }
 }

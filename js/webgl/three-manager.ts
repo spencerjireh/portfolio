@@ -502,13 +502,18 @@ export class ThreeManager {
   }
 
   /**
-   * Hand the printed index's rect to the dither pass so the rose dissolves
-   * under it instead of colliding with the text. Offscreen sentinel when the
-   * index is hidden (below the desktop breakpoint).
+   * Hand the rect of the type set on the table to the dither pass, so the rose
+   * dissolves under it instead of colliding with it. Since the leaf absorbed
+   * the navigation, the plate caption is the only type left out here.
+   * Offscreen sentinel when it is hidden (below the desktop breakpoint).
    */
   private updateVoidRect(): void {
     const uniform = this.ditherMaterial.uniforms.u_voidRect.value as THREE.Vector4;
-    const rect = document.querySelector('.void-index')?.getBoundingClientRect();
+    const caption = document.querySelector('.rose-caption');
+    // The caption is hidden with `visibility`, which still lays out — so ask
+    // the computed style rather than trusting a non-empty rect.
+    const shown = caption ? getComputedStyle(caption).visibility !== 'hidden' : false;
+    const rect = shown ? caption?.getBoundingClientRect() : null;
     if (!rect || rect.width === 0 || rect.height === 0) {
       uniform.set(-1, -1, -1, -1);
       return;

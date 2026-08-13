@@ -66,6 +66,14 @@
     --bone: #F3F0E8;  /* paper — same white the rose is printed in */
     --ink:  #100E0B;  /* letterpress ink, warm near-black; only ever on paper */
     --bone-dim: var(--bone); /* void-side secondary text dims via opacity, not tone */
+    /* The RUBRIC: the same ink the rose's wedge prints in (INK_CRIMSON,
+       js/webgl/rose-params.ts; canonical table docs/rose-spec.md section 1).
+       Red as a second ink is the oldest trick in printing — rubrication —
+       and it is confined to MARKS: the manicule, ::selection, the pilcrow,
+       the ASK stamp. Never body text (too low-contrast on the void), never
+       backgrounds-as-decoration, never borders. The page stays two-tone;
+       this is the printer touching four glyphs with the plate's own red. */
+    --rubric: #AF4B46;
 
     /* Backgrounds */
     --bg-primary: var(--void);

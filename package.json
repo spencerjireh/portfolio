@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "bake:content": "node scripts/bake-content.mjs",
+    "build": "npm run bake:content && vite build",
     "preview": "vite preview",
     "bake": "node scripts/bake.mjs",
     "typecheck": "tsc --noEmit",

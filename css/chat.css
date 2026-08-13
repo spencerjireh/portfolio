@@ -6,7 +6,6 @@
 @layer components {
   /* ========================================
      FAB - bone tab on the table (bottom-right)
-     Mirrors the menu-trigger tab at top-right
      ======================================== */
   .chat-fab {
     position: fixed;
@@ -31,12 +30,21 @@
     outline-offset: 3px;
   }
 
-  /* Pilcrow glyph (default state) */
+  /* Below the desktop breakpoint the detail sheet covers the table, so the
+     tab has no table to sit on. Set by the panel while that sheet is open. */
+  .is-sheet-open .chat-fab {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Pilcrow glyph (default state). Rubricated: the pilcrow is THE
+     rubricator's mark -- scribes left a gap and the rubrisher filled in
+     the red paragraph sign. The close-X stays ink; it is a control. */
   .chat-fab-glyph {
     font-family: var(--font-serif);
     font-size: 22px;
     line-height: 1;
-    color: var(--ink);
+    color: var(--rubric);
     position: absolute;
     transition: opacity var(--transition-base), transform var(--transition-base);
   }
@@ -542,7 +550,9 @@
     cursor: not-allowed;
   }
 
-  /* Ink stamp */
+  /* The stamp. Rubricated -- a chop is red in every tradition that uses
+     one, and this is the single place the second ink appears as a block
+     at rest. */
   .chat-send-btn {
     height: calc(var(--text-sm) * var(--leading-normal) + 2 * var(--space-2));
     display: flex;
@@ -552,7 +562,7 @@
     font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.12em;
-    background: var(--ink);
+    background: var(--rubric);
     color: var(--bone);
     border: none;
     cursor: pointer;
