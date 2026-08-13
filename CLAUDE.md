@@ -33,6 +33,17 @@ row opens the **detail panel**, which is the only depth mechanism at every break
 Desktop lays the panel over the leaf's right edge; below 1024px it comes up as a full sheet and
 behaves as a modal (body locked, focus trapped, `aria-modal`).
 
+**Hover shows, click keeps.** On a pointer, hovering a row previews it *whether or not something
+is pinned* — an earlier version stopped previewing once anything was pinned, which left the whole
+leaf inert after the first click. The pin does not decide whether hovering works; it decides
+where the reader lands when they stop. Move away and the sheet returns to the pinned record at
+the scroll position it was left at (`pinnedScrollTop`). The manicule stays on the pinned row
+throughout, because it marks the reader's place, not whatever is currently on the sheet.
+
+Opening waits out a 120ms intent delay so crossing five rows to reach the sixth sets only the
+sixth; once the sheet is up, swapping between rows is immediate. Moving onto the panel cancels
+the settle, so a peek can be read.
+
 The panel is a column stack — runner, scrolling text, catchword — so only the middle band moves:
 
 - **Running head** (`Projects · Fig. 02 of 06`) locates the sheet in its register.
