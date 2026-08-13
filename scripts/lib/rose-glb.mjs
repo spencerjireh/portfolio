@@ -1,9 +1,8 @@
 /**
  * Rose glTF assembly.
  *
- * Shared tail for both `bake.mjs` (real Blender mesh) and `make-placeholder.mjs`
- * (procedural stand-in), so the compression path is identical and any surprise
- * shows up on whichever runs first.
+ * Tail half of `bake.mjs`: takes the arrays Blender produced and packages them
+ * as a compressed glTF.
  *
  * The data contract is documented in docs/rose-spec.md and js/webgl/rose-mesh.ts.
  * Both ends must agree; the round-trip verify below is what keeps them honest.
@@ -18,7 +17,8 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 /** Hard ceiling on the shipped asset. Above this the hero costs more than it earns. */
 export const GZIP_BUDGET_BYTES = 300 * 1024;
 
-export const PLATE_NAMES = ['rose', 'madder', 'sage', 'bone'];
+/** Canonical order; see js/webgl/rose-params.ts and docs/rose-spec.md section 1. */
+export const PLATE_NAMES = ['rose', 'madder', 'sage', 'crimson', 'bone'];
 
 /**
  * Normalize both poses by ONE factor, chosen so that every position component
@@ -78,21 +78,80 @@ function axialExtentOf(positions) {
   return max;
 }
 
+/** Counter-clockwise 2D convex hull, monotone chain. Returns [] for < 3 distinct points. */
+function convexHull(points) {
+  const sorted = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const uniq = [];
+  for (const p of sorted) {
+    const last = uniq[uniq.length - 1];
+    if (!last || last[0] !== p[0] || last[1] !== p[1]) uniq.push(p);
+  }
+  if (uniq.length < 3) return uniq;
+
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (seq) => {
+    const out = [];
+    for (const p of seq) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return half(uniq).concat(half(uniq.slice().reverse()));
+}
+
+/**
+ * The bloom's silhouette in the (radius, axis) half-plane, as a convex polygon.
+ *
+ * This exists because bounding the bloom by radialExtent x axialExtent is a
+ * CYLINDER, and those two numbers come from different vertices -- the widest is
+ * a guard-petal tip lying low, the tallest is the heart tip sitting on the axis.
+ * Nothing is at the corner where they meet, so the cylinder over-bounds the
+ * vertical silhouette by ~1.3x and the fit solve gives that away as empty void.
+ *
+ * Both poses go in: the bud stands taller than the open bloom, so a hull of the
+ * open pose alone would clip during the load morph.
+ *
+ * Why the runtime may sample this at discrete azimuths and still be safe: for a
+ * FIXED azimuth phi, (r, y) -> (r*cos phi, r*sin phi, y) is LINEAR, so the
+ * revolved cross-section is a linear image of this polygon and its extremes are
+ * images of these vertices. Between sampled azimuths the radial error is only
+ * r*(1 - cos(step/2)), ~0.2% at 48 steps.
+ */
+function profileHull(open, furled) {
+  const points = [];
+  for (const positions of [open, furled]) {
+    for (let i = 0; i < positions.length; i += 3) {
+      points.push([Math.hypot(positions[i], positions[i + 2]), positions[i + 1]]);
+    }
+  }
+  const hull = convexHull(points);
+  // Round hard: this is a bound, not a measurement, and it ships as JSON in
+  // extras. Away from zero so rounding can only ever grow the polygon.
+  return hull.map(([r, y]) => [
+    Math.ceil(r * 10000) / 10000,
+    y >= 0 ? Math.ceil(y * 10000) / 10000 : Math.floor(y * 10000) / 10000,
+  ]);
+}
+
 /**
  * Assemble, compress, write and verify assets/rose.glb.
  *
  * @param positions Float32Array(nv*3) open pose, glTF Y-up, origin on the spin axis
  * @param deltas    Float32Array(nv*3) furled minus open
- * @param rose      Uint8Array(nv*4)   petal index / rim / boundary / spare
+ * @param rose      Uint8Array(nv*4)   petal index / rim / boundary / occlusion
+ * @param rose2     Uint8Array(nv*4)   midrib / reserved
  * @param indices   Uint32Array(nt*3)  from the OPEN pose's triangulation
  * @param meta      { plates:number[], islands:number, plate:string, caption:string, source:string }
  */
-export async function writeRoseGlb({ positions, deltas, rose, indices, meta, outPath }) {
+export async function writeRoseGlb({ positions, deltas, rose, rose2, indices, meta, outPath }) {
   const nv = positions.length / 3;
   const nt = indices.length / 3;
 
   if (deltas.length !== positions.length) throw new Error('deltas/positions length mismatch');
   if (rose.length !== nv * 4) throw new Error(`_ROSE length mismatch: ${rose.length} != ${nv * 4}`);
+  if (rose2.length !== nv * 4) throw new Error(`_ROSE2 length mismatch: ${rose2.length} != ${nv * 4}`);
   if (meta.plates.length !== meta.islands) {
     throw new Error(`plates[] has ${meta.plates.length} entries for ${meta.islands} islands`);
   }
@@ -110,8 +169,11 @@ export async function writeRoseGlb({ positions, deltas, rose, indices, meta, out
   // main thread. ROSE_EXTENT stops being a hand-measured constant.
   const scaled = new Float32Array(positions.length);
   for (let i = 0; i < positions.length; i++) scaled[i] = positions[i] * scale;
+  const scaledFurled = new Float32Array(positions.length);
+  for (let i = 0; i < positions.length; i++) scaledFurled[i] = (positions[i] + deltas[i]) * scale;
   const radialExtent = radialExtentOf(scaled);
   const axialExtent = axialExtentOf(scaled);
+  const profile = profileHull(scaled, scaledFurled);
 
   const doc = new Document();
   doc.createExtension(KHRMeshQuantization).setRequired(true);
@@ -119,6 +181,7 @@ export async function writeRoseGlb({ positions, deltas, rose, indices, meta, out
 
   const posAcc = doc.createAccessor('POSITION').setArray(qPos).setType('VEC3').setNormalized(true).setBuffer(buffer);
   const roseAcc = doc.createAccessor('_ROSE').setArray(rose).setType('VEC4').setNormalized(true).setBuffer(buffer);
+  const rose2Acc = doc.createAccessor('_ROSE2').setArray(rose2).setType('VEC4').setNormalized(true).setBuffer(buffer);
   const idxArray = nv < 65536 ? new Uint16Array(indices) : new Uint32Array(indices);
   const idxAcc = doc.createAccessor('indices').setArray(idxArray).setType('SCALAR').setBuffer(buffer);
   const deltaAcc = doc.createAccessor('FURLED').setArray(qDelta).setType('VEC3').setNormalized(true).setBuffer(buffer);
@@ -129,6 +192,7 @@ export async function writeRoseGlb({ positions, deltas, rose, indices, meta, out
     .setMode(Primitive.Mode.TRIANGLES)
     .setAttribute('POSITION', posAcc)
     .setAttribute('_ROSE', roseAcc)
+    .setAttribute('_ROSE2', rose2Acc)
     .setIndices(idxAcc)
     .addTarget(target);
 
@@ -142,12 +206,25 @@ export async function writeRoseGlb({ positions, deltas, rose, indices, meta, out
   doc.getRoot().setDefaultScene(scene);
 
   const extras = {
+    // 2: _ROSE.w carries baked occlusion. A version 1 asset has it at zero,
+    // which the shader reads as unoccluded -- so a stale glb degrades to the
+    // pre-occlusion print rather than to something broken.
+    // 3: `profile` is present, and plate indices were renumbered for crimson.
+    // Unlike 1 -> 2 this one is NOT a graceful degradation: a version 2 asset's
+    // plate 3 means bone, which now means crimson. rose-mesh.ts hard-errors
+    // below 3 rather than printing two thirds of the bloom in the wrong ink.
     rose: {
-      version: 1,
+      version: 3,
       islands: meta.islands,
       plates: meta.plates,
+      // Additive since version 3: true for the wound heart's spiral segments
+      // (islands whose attachment the generator painted into `Base`). The
+      // renderer softens the crimson wedge there. Absent/empty degrades to
+      // "no heart islands", which is the pre-spiral behaviour.
+      heart: meta.heart ?? [],
       radialExtent,
       axialExtent,
+      profile,
       vertices: nv,
       triangles: nt,
       plate: meta.plate,
@@ -178,7 +255,7 @@ export async function writeRoseGlb({ positions, deltas, rose, indices, meta, out
 
   await io.write(outPath, doc);
 
-  const report = await verify({ outPath, io, nv, nt, rose, extras, scale, radialExtent, axialExtent });
+  const report = await verify({ outPath, io, nv, nt, rose, rose2, extras, scale, radialExtent, axialExtent });
   return report;
 }
 
@@ -190,7 +267,7 @@ export async function writeRoseGlb({ positions, deltas, rose, indices, meta, out
  * re-quantized rim distance moves the inked edge. None of them throw. They just
  * look slightly wrong, weeks later, with no obvious cause.
  */
-async function verify({ outPath, io, nv, nt, rose, extras, scale, radialExtent, axialExtent }) {
+async function verify({ outPath, io, nv, nt, rose, rose2, extras, scale, radialExtent, axialExtent }) {
   const rt = await io.read(outPath);
   const meshes = rt.getRoot().listMeshes();
   if (meshes.length !== 1) throw new Error(`verify: expected 1 mesh, found ${meshes.length}`);
@@ -215,29 +292,42 @@ async function verify({ outPath, io, nv, nt, rose, extras, scale, radialExtent, 
   if (!rt.getRoot().getExtras()?.rose) throw new Error('verify: root extras.rose missing');
   if (!rt.getRoot().listScenes()[0].getExtras()?.rose) throw new Error('verify: scene extras.rose missing');
 
-  // _ROSE must be byte-identical. reorder() permutes, so compare as a multiset
-  // of rows rather than element-wise.
+  // Both attributes must be byte-identical. reorder() permutes, so compare as a
+  // multiset rather than element-wise.
+  //
+  // The key spans BOTH attributes, 8 bytes per vertex, rather than checking each
+  // one separately. Two independent per-attribute multisets cannot see the
+  // failure that actually matters here -- _ROSE and _ROSE2 being permuted
+  // DIFFERENTLY, which leaves each one individually intact while silently
+  // pairing every vertex's midrib with another vertex's petal.
   const rtRoseArr = rtRose.getArray();
-  if (rtRoseArr.constructor !== Uint8Array) {
-    throw new Error(
-      `verify: _ROSE came back as ${rtRoseArr.constructor.name}, expected Uint8Array -- it was requantized`,
-    );
+  const rtRose2 = prim.getAttribute('_ROSE2');
+  if (!rtRose2) throw new Error('verify: _ROSE2 attribute did not survive the write');
+  const rtRose2Arr = rtRose2.getArray();
+  for (const [name, arr, acc] of [
+    ['_ROSE', rtRoseArr, rtRose],
+    ['_ROSE2', rtRose2Arr, rtRose2],
+  ]) {
+    if (arr.constructor !== Uint8Array) {
+      throw new Error(`verify: ${name} came back as ${arr.constructor.name}, expected Uint8Array -- it was requantized`);
+    }
+    if (!acc.getNormalized()) throw new Error(`verify: ${name} lost its normalized flag`);
   }
-  if (!rtRose.getNormalized()) throw new Error('verify: _ROSE lost its normalized flag');
-  const key = (a, i) => `${a[i]},${a[i + 1]},${a[i + 2]},${a[i + 3]}`;
+  const key = (a, b, i) =>
+    `${a[i]},${a[i + 1]},${a[i + 2]},${a[i + 3]}|${b[i]},${b[i + 1]},${b[i + 2]},${b[i + 3]}`;
   const before = new Map();
   for (let i = 0; i < rose.length; i += 4) {
-    const k = key(rose, i);
+    const k = key(rose, rose2, i);
     before.set(k, (before.get(k) ?? 0) + 1);
   }
   for (let i = 0; i < rtRoseArr.length; i += 4) {
-    const k = key(rtRoseArr, i);
+    const k = key(rtRoseArr, rtRose2Arr, i);
     const n = before.get(k);
-    if (!n) throw new Error(`verify: _ROSE row [${k}] appeared after the round trip -- data was rewritten`);
+    if (!n) throw new Error(`verify: vertex [${k}] appeared after the round trip -- data was rewritten or desynced`);
     before.set(k, n - 1);
   }
   for (const [k, n] of before) {
-    if (n !== 0) throw new Error(`verify: _ROSE row [${k}] lost ${n} instances in the round trip`);
+    if (n !== 0) throw new Error(`verify: vertex [${k}] lost ${n} instances in the round trip`);
   }
 
   // Per-plate vertex histogram, decoded the same way the shader will.
@@ -262,6 +352,7 @@ async function verify({ outPath, io, nv, nt, rose, extras, scale, radialExtent, 
     plateVertexHistogram: hist,
     radialExtent,
     axialExtent,
+    profilePoints: extras.rose.profile.length,
     modelScale: scale,
   };
 }
@@ -276,13 +367,23 @@ export function printReport(report, label) {
   console.log(`  vertices    ${report.vertices.toLocaleString()}`);
   console.log(`  triangles   ${report.triangles.toLocaleString()}`);
   console.log(`  extent      radial ${report.radialExtent.toFixed(4)}  axial ${report.axialExtent.toFixed(4)}`);
+  // The fit solve samples this at 48 azimuths across 4 poses on every resize,
+  // so the count is a cost as well as a fidelity number. Tens is expected.
+  console.log(`  profile     ${report.profilePoints} hull points`);
   console.log(`  plates      ${PLATE_NAMES.map((n, i) => `${n} ${pct(report.plateVertexHistogram[i])}`).join('  ')}`);
   console.log(`  size        ${kb(report.bytes)} raw / ${kb(report.gzip)} gzipped`);
+  // Per VERTEX, because that is the lever. Positions 6B + morph deltas 6B +
+  // _ROSE 4B is 16 bytes a vertex against 6 bytes a triangle for indices, so
+  // the vertex count is what actually decides whether this fits. Watch this
+  // number rather than the triangle count as the sculpt grows.
+  console.log(`  density     ${(report.gzip / report.vertices).toFixed(2)} gzipped bytes/vertex`);
 
   if (report.gzip > GZIP_BUDGET_BYTES) {
     throw new Error(
-      `budget exceeded: ${kb(report.gzip)} gzipped > ${kb(GZIP_BUDGET_BYTES)}. ` +
-        `Reduce triangles, or see docs/rose-spec.md for the fallbacks.`,
+      `budget exceeded: ${kb(report.gzip)} gzipped > ${kb(GZIP_BUDGET_BYTES)} ` +
+        `at ${(report.gzip / report.vertices).toFixed(2)} bytes/vertex over ` +
+        `${report.vertices.toLocaleString()} vertices. Cut VERTICES first -- see ` +
+        `docs/rose-spec.md rule 21.`,
     );
   }
   const headroom = ((1 - report.gzip / GZIP_BUDGET_BYTES) * 100).toFixed(0);

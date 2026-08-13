@@ -22,35 +22,35 @@ prints as one ink, and nothing anywhere reports an error.
 import json
 import os
 import sys
-from heapq import heappop, heappush
 
 import bpy
 import numpy as np
 
+# Under `blender -b -P this_file`, sys.path[0] is Blender's own scripts/startup,
+# not this script's directory, so the import below needs the explicit insert.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import rose_mesh  # noqa: E402
+
 OBJECT_NAME = "Rose"
 BASIS_KEY = "Basis"
 FURLED_KEY = "Furled"
-BASE_GROUP = "Base"
+BASE_GROUP = rose_mesh.BASE_GROUP
 
-# Plate indices must match rose-params.ts and the dither shader's decode chain.
+# Canonical plate order; see js/webgl/rose-params.ts and docs/rose-spec.md
+# section 1. Bone must stay LAST -- the dither shader's decode chain ends in a
+# fallthrough, so the final index is what an out-of-range plate degrades to.
 PLATE_SLOTS = {
     "PLATE_ROSE": 0,
     "PLATE_MADDER": 1,
     "PLATE_SAGE": 2,
-    "PLATE_BONE": 3,
+    "PLATE_CRIMSON": 3,
+    "PLATE_BONE": 4,
 }
-PLATE_NAMES = ["rose", "madder", "sage", "bone"]
+PLATE_NAMES = ["rose", "madder", "sage", "crimson", "bone"]
 
 TRI_WARN = 40_000
 TRI_ERROR = 55_000
 MAX_ISLANDS = 256
-
-# Fraction of each island's radial span treated as its attachment when no Base
-# vertex group is painted. A band rather than a single vertex: sourcing the
-# geodesic from one point makes the field fan out from it, where sourcing it
-# from the attachment ARC makes it radiate along the petal, which is what the
-# rim ink and the breeze weighting both assume.
-BASE_BAND = 0.08
 
 # The mesh's radial centroid must sit on the spin axis, or the bloom wobbles
 # instead of turning.
@@ -64,14 +64,31 @@ def fail(message):
 def parse_args():
     argv = sys.argv
     args = argv[argv.index("--") + 1 :] if "--" in argv else []
-    out = ".bake"
-    blend = None
+    opts = {
+        "out": ".bake",
+        "blend": None,
+        "ao": True,
+        "ao_samples": rose_mesh.AO_SAMPLES,
+        "ao_dist": rose_mesh.AO_DIST,
+        "ao_bits": 6,
+    }
     for i, a in enumerate(args):
-        if a == "--out" and i + 1 < len(args):
-            out = args[i + 1]
-        elif a == "--blend" and i + 1 < len(args):
-            blend = args[i + 1]
-    return out, blend
+        nxt = args[i + 1] if i + 1 < len(args) else None
+        if a == "--out" and nxt:
+            opts["out"] = nxt
+        elif a == "--blend" and nxt:
+            opts["blend"] = nxt
+        elif a == "--no-ao":
+            opts["ao"] = False
+        elif a == "--ao-samples" and nxt:
+            opts["ao_samples"] = int(nxt)
+        elif a == "--ao-dist" and nxt:
+            opts["ao_dist"] = float(nxt)
+        elif a == "--ao-bits" and nxt:
+            opts["ao_bits"] = int(nxt)
+    if opts["ao_bits"] not in (8, 6, 5, 4):
+        fail(f"--ao-bits {opts['ao_bits']} is not one of 8, 6, 5, 4")
+    return opts
 
 
 def load_blend(blend):
@@ -202,16 +219,7 @@ def harvest(obj, depsgraph, want_topology):
         mesh.loops.foreach_get("edge_index", loop_edges)
         edge_face_count = np.bincount(loop_edges, minlength=ne)
 
-        base_group = obj.vertex_groups.get(BASE_GROUP)
-        base_mask = None
-        if base_group is not None:
-            gi = base_group.index
-            base_mask = np.zeros(nv, dtype=bool)
-            for v in mesh.vertices:
-                for g in v.groups:
-                    if g.group == gi and g.weight > 0.5:
-                        base_mask[v.index] = True
-                        break
+        base_mask = rose_mesh.base_mask_from(obj, mesh, BASE_GROUP)
 
         topology = {
             "tris": tris.reshape(nt, 3),
@@ -265,36 +273,6 @@ def both_poses(obj, keys):
     return pos_open, pos_furled, topo
 
 
-def find_islands(nv, edges):
-    """Path-compressed union-find. Islands ARE petals; this is the load-bearing step."""
-    parent = np.arange(nv, dtype=np.int32)
-
-    def root(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    for a, b in edges:
-        ra, rb = root(a), root(b)
-        if ra != rb:
-            parent[rb] = ra
-
-    labels = np.array([root(i) for i in range(nv)], dtype=np.int32)
-    _, island = np.unique(labels, return_inverse=True)
-    return island.astype(np.int32)
-
-
-def order_islands_inside_out(island, positions, count):
-    """Relabel so petal 0 is the eye. Makes plates[] readable and the probe sane."""
-    radius = np.linalg.norm(positions, axis=1)
-    centroid_r = np.array([radius[island == i].mean() for i in range(count)])
-    order = np.argsort(centroid_r)
-    remap = np.empty(count, dtype=np.int32)
-    remap[order] = np.arange(count, dtype=np.int32)
-    return remap[island]
-
-
 def island_plates(island, count, tris, tri_mat, slot_to_plate, positions):
     """One plate per island, or a hard error naming every offender."""
     seen = [set() for _ in range(count)]
@@ -323,87 +301,10 @@ def island_plates(island, count, tris, tri_mat, slot_to_plate, positions):
     return plates
 
 
-def multi_source_geodesic(nv, edges, lengths, sources):
-    """Dijkstra from every source at once. Islands are disconnected, so no cross-talk."""
-    adjacency = [[] for _ in range(nv)]
-    for (a, b), w in zip(edges, lengths):
-        adjacency[a].append((b, w))
-        adjacency[b].append((a, w))
-
-    dist = np.full(nv, np.inf, dtype=np.float64)
-    heap = []
-    for s in sources:
-        dist[s] = 0.0
-        heappush(heap, (0.0, int(s)))
-
-    while heap:
-        d, v = heappop(heap)
-        if d > dist[v]:
-            continue
-        for w, weight in adjacency[v]:
-            nd = d + weight
-            if nd < dist[w]:
-                dist[w] = nd
-                heappush(heap, (nd, w))
-    return dist
-
-
-def normalize_per_island(dist, island, count):
-    """Scale each island's field into [0,1] independently -- petals differ in size."""
-    out = np.zeros_like(dist, dtype=np.float32)
-    for i in range(count):
-        mask = island == i
-        d = dist[mask]
-        finite = d[np.isfinite(d)]
-        if finite.size == 0 or finite.max() <= 0:
-            continue
-        out[mask] = np.where(np.isfinite(d), d / finite.max(), 1.0)
-    return np.clip(out, 0.0, 1.0)
-
-
-def rim_distance(positions, island, count, edges, lengths, base_mask):
-    """0 at the attachment, 1 at the free margin."""
-    if base_mask is not None and base_mask.any():
-        sources = np.nonzero(base_mask)[0]
-    else:
-        radius = np.linalg.norm(positions, axis=1)
-        sources = []
-        for i in range(count):
-            idx = np.nonzero(island == i)[0]
-            r = radius[idx]
-            cutoff = r.min() + BASE_BAND * (r.max() - r.min())
-            picked = idx[r <= cutoff]
-            sources.extend(picked.tolist() if picked.size else [int(idx[np.argmin(r)])])
-        sources = np.array(sources, dtype=np.int32)
-
-    return normalize_per_island(multi_source_geodesic(len(positions), edges, lengths, sources), island, count)
-
-
-def boundary_distance(positions, island, count, edges, lengths, edge_face_count):
-    """0 on the island's open edge, 1 at its interior maximum."""
-    boundary_edges = edges[edge_face_count == 1]
-    sources = np.unique(boundary_edges.reshape(-1)) if boundary_edges.size else np.array([], dtype=np.int32)
-
-    dist = multi_source_geodesic(len(positions), edges, lengths, sources)
-    result = normalize_per_island(dist, island, count)
-
-    # A closed island (a receptacle with no open edge) has no source, so its
-    # field is all-infinite. Flat 1.0 means "no crease", which is right -- there
-    # is no edge there to engrave.
-    closed = []
-    for i in range(count):
-        mask = island == i
-        if not np.isfinite(dist[mask]).any():
-            result[mask] = 1.0
-            closed.append(i)
-    if closed:
-        print(f"  note: {len(closed)} closed island(s) have no boundary; crease disabled there: {closed}")
-    return result
-
-
 def main():
-    out_dir, blend = parse_args()
-    load_blend(blend)
+    opts = parse_args()
+    out_dir = opts["out"]
+    load_blend(opts["blend"])
 
     obj = get_object()
     check_modifiers(obj)
@@ -421,17 +322,42 @@ def main():
         print(f"  warning: {nt:,} triangles is over the {TRI_WARN:,} target; watch the size budget")
 
     edges = topo["edges"]
-    island = find_islands(nv, edges)
+    island = rose_mesh.find_islands(nv, edges)
     count = int(island.max()) + 1
     if count > MAX_ISLANDS:
         fail(f"{count} islands exceeds the {MAX_ISLANDS} the plate lookup can address")
-    island = order_islands_inside_out(island, pos_open, count)
+    island = rose_mesh.order_islands_inside_out(island, pos_open, count)
 
     plates = island_plates(island, count, tris, topo["tri_mat"], slot_to_plate, pos_open)
 
-    lengths = np.linalg.norm(pos_open[edges[:, 0]] - pos_open[edges[:, 1]], axis=1)
-    rim = rim_distance(pos_open, island, count, edges, lengths, topo["base_mask"])
-    boundary = boundary_distance(pos_open, island, count, edges, lengths, topo["edge_face_count"])
+    lengths = rose_mesh.edge_lengths(pos_open, edges)
+    rim = rose_mesh.rim_distance(pos_open, island, count, edges, lengths, topo["base_mask"])
+    boundary, closed = rose_mesh.boundary_distance(
+        pos_open, island, count, edges, lengths, topo["edge_face_count"]
+    )
+    if closed:
+        print(f"  note: {len(closed)} closed island(s) have no boundary; crease disabled there: {closed}")
+
+    midrib = rose_mesh.midrib_coordinate(
+        pos_open, island, count, edges, lengths, rim, topo["edge_face_count"]
+    )
+
+    # On the OPEN pose only. The morph carries positions, not attributes, so one
+    # field serves both poses; the shader fades it in with u_bloom so a petal
+    # wrapped on the outside of the bud is not wearing its open-bloom shadow.
+    if opts["ao"]:
+        print(f"  occlusion  {opts['ao_samples']} rays/vertex, cutoff {opts['ao_dist']:.2f}R ", end="", flush=True)
+        ao = rose_mesh.ambient_occlusion(
+            pos_open,
+            tris,
+            samples=opts["ao_samples"],
+            max_dist_frac=opts["ao_dist"],
+            progress=lambda v, n: print(".", end="", flush=True),
+        )
+        print()
+    else:
+        ao = np.zeros(nv, dtype=np.float32)
+        print("  occlusion  skipped (--no-ao); _ROSE.w will be zero, which the shader reads as unoccluded")
 
     # Blender +Z up -> glTF +Y up. Determinant +1, so winding is preserved.
     def to_gltf(p):
@@ -455,12 +381,25 @@ def main():
     rose[:, 0] = island.astype(np.uint8)
     rose[:, 1] = np.round(rim * 255).astype(np.uint8)
     rose[:, 2] = np.round(boundary * 255).astype(np.uint8)
+    # Raw, with no gamma or percentile normalization -- shaping belongs in the
+    # shader, where __rose.sweep can tune it live against the dithered print.
+    # A normalization baked in here would silently re-scale itself under every
+    # geometry change and move the meaning of u_aoStrength out from under you.
+    rose[:, 3] = rose_mesh.quantize_ao(ao, opts["ao_bits"])
+
+    # A second attribute rather than a channel of the first, because _ROSE has
+    # none free. VEC4 is the smallest legal uint8 vertex attribute (glTF wants
+    # 4-byte alignment), and the three reserved lanes are constant zero, which
+    # meshopt collapses to almost nothing.
+    rose2 = np.zeros((nv, 4), dtype=np.uint8)
+    rose2[:, 0] = np.round(np.clip(midrib, 0.0, 1.0) * 255).astype(np.uint8)
 
     os.makedirs(out_dir, exist_ok=True)
     blobs = [
         ("positions", gl_open.reshape(-1)),
         ("deltas", (gl_furled - gl_open).reshape(-1)),
         ("rose", rose.reshape(-1)),
+        ("rose2", rose2.reshape(-1)),
         ("indices", tris.reshape(-1).astype(np.uint32)),
     ]
     offsets = {}
@@ -483,14 +422,38 @@ def main():
     tri_plates = plates[island[tris[:, 0]]]
     shares = [float((tri_plates == p).mean()) for p in range(len(PLATE_NAMES))]
 
+    # Which islands are the wound heart. The generator paints `Base` only on
+    # the spiral segments' attachment edges, so painted-Base membership IS the
+    # heart flag -- robust against island reordering, unlike "first N islands".
+    # The renderer reads this to soften the crimson wedge there: full-strength
+    # wedges on the heart's arc segments print as disconnected patches that
+    # fragment the eye.
+    if topo["base_mask"] is not None:
+        bm = topo["base_mask"]
+        heart = [bool(bm[island == i].any()) for i in range(count)]
+    else:
+        heart = [False] * count
+
+    ao_p2, ao_p50, ao_p98 = (float(np.percentile(ao, q)) for q in (2, 50, 98))
+
     manifest = {
         "vertices": int(nv),
         "triangles": int(nt),
         "islands": int(count),
         "plates": plates.tolist(),
+        "heart": heart,
         "offsets": offsets,
         "blenderVersion": bpy.app.version_string,
-        "sourceFile": bpy.data.filepath or blend or "",
+        "sourceFile": bpy.data.filepath or opts["blend"] or "",
+        "ao": {
+            "enabled": bool(opts["ao"]),
+            "samples": int(opts["ao_samples"]),
+            "dist": float(opts["ao_dist"]),
+            "bits": int(opts["ao_bits"]),
+            "p2": ao_p2,
+            "p50": ao_p50,
+            "p98": ao_p98,
+        },
     }
     with open(os.path.join(out_dir, "rose.json"), "w") as f:
         json.dump(manifest, f, indent=2)
@@ -500,6 +463,10 @@ def main():
     print(f"  vertices   {nv:,}")
     print(f"  triangles  {nt:,}")
     print(f"  plates     " + "  ".join(f"{n} {s:.1%}" for n, s in zip(PLATE_NAMES, shares)))
+    if opts["ao"]:
+        # Watch these across sculpts: a drift here moves the whole tone
+        # distribution, and the window solve is what has to absorb it.
+        print(f"  occlusion  p2 {ao_p2:.2f}  p50 {ao_p50:.2f}  p98 {ao_p98:.2f}  ({opts['ao_bits']}-bit)")
 
 
 if __name__ == "__main__":

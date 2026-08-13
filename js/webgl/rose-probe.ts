@@ -27,7 +27,10 @@ import type * as THREE from 'three';
 import { DEBUG_CHANNEL } from './shaders/rose';
 import type { ThreeManager } from './three-manager';
 
-const PLATE_NAMES = ['rose', 'madder', 'sage', 'bone'];
+// Canonical order; see rose-params.ts. An unlisted plate is DROPPED from the
+// stats below rather than reported, so a missing name here makes that ink's
+// area silently vanish from every measurement.
+const PLATE_NAMES = ['rose', 'madder', 'sage', 'crimson', 'bone'];
 const BINS = 64; // one per Bayer threshold, so a bin IS a reachable dot density
 const BLOCKS = ' ▁▂▃▄▅▆▇█';
 

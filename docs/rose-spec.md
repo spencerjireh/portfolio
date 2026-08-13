@@ -16,19 +16,38 @@ Worth understanding, because every rule below follows from it.
 
 The bloom is printed, not shaded. The renderer draws your mesh into a low-resolution buffer
 and then quantizes it with an ordered 8×8 Bayer screen into **flat spot inks on a near-black
-void**. There is no gray. Every pixel on screen is either void or exactly one of four inks:
+void**. There is no gray. Every pixel on screen is either void or exactly one of five inks:
 
-| Plate | Hex | Role |
-|---|---|---|
-| bone | `#F3F0E8` | the majority plate, ~70% of printed area |
-| rose | `#CE9384` | warm accent |
-| madder | `#C06B5B` | deep warm accent, rarest |
-| sage | `#A3AE95` | the calyx |
+**This table is canonical.** The index order is restated in seven places that cannot share a
+constant across the Python/JS/GLSL boundary — `js/webgl/rose-params.ts`, `shaders/dither.ts`,
+`rose-mesh.ts`, `rose-probe.ts`, `scripts/bake_mesh.py`, `scripts/lib/rose-glb.mjs` and
+`blender/addons/rose_tools/ops.py` — and each of them names this section. **Bone must stay
+last**: the dither shader's decode chain ends in a fallthrough, so the final index is what an
+out-of-range plate degrades to.
 
-**Each petal prints in one flat ink, edge to edge.** Shading within a petal comes entirely
-from dot density — how many Bayer cells pass the threshold. This is how a chromolithograph
-stone works, and it is why the mesh has to be built the way it is: the renderer needs to know
-which petal every pixel belongs to, and that comes from your mesh's topology.
+| # | Plate | Hex | Role |
+|---|---|---|---|
+| 0 | rose | `#CE9384` | warm accent |
+| 1 | madder | `#C06B5B` | deep warm accent, rarest |
+| 2 | sage | `#A3AE95` | the calyx |
+| 3 | crimson | `#AF4B46` | the wedge — not assigned per petal, see below |
+| 4 | bone | `#F3F0E8` | the majority plate, ~70% of printed area |
+
+**Each petal prints in one flat ink, edge to edge, plus the wedge.** Shading within a petal
+comes entirely from dot density — how many Bayer cells pass the threshold. This is how a
+chromolithograph stone works, and it is why the mesh has to be built the way it is: the
+renderer needs to know which petal every pixel belongs to, and that comes from your mesh's
+topology.
+
+The one exception is **crimson**, which the renderer paints per fragment as a V-wedge: deep at
+each petal's base along its midrib, tapering up and fading to that petal's own ink at the
+flanks and tip — a bicolour rose. You do not assign it. It is keyed to `midrib × rim`, both
+baked geometry, which is what keeps it honest: colour that follows the petal's own anatomy
+cannot flicker in the breeze or swing with the spin, the way the tone-keyed model this project
+abandoned did. The calyx is excluded and keeps its flat sage, and the wound heart's spiral
+segments (flagged per island in `extras.rose.heart`, derived from `Base`-group membership)
+get the wedge at reduced strength — full-strength wedges on the long arc segments print as
+disconnected patches that fragment the eye.
 
 On screen the bloom is roughly 400 dots across on a large display. That is about the
 resolution of a newspaper halftone.
@@ -75,11 +94,16 @@ The bake checks all of these.
 
 ### Materials are plates — **LOCKED**
 
-11. **Exactly four material slots**, named exactly:
+11. **Five material slots**, named exactly:
 
     ```
-    PLATE_BONE   PLATE_ROSE   PLATE_MADDER   PLATE_SAGE
+    PLATE_BONE   PLATE_ROSE   PLATE_MADDER   PLATE_SAGE   PLATE_CRIMSON
     ```
+
+    The bake rejects unknown names but does not require every slot to be present or used.
+    `PLATE_CRIMSON` normally has no islands assigned — crimson is painted per fragment by the
+    wedge (section 1) — but the slot exists so you *can* assign it to a whole petal if that
+    reads better on a particular bloom.
 
     Slot order is irrelevant; the bake matches by name. Their shader graphs are irrelevant to
     the renderer — but give each one a flat viewport color matching the ink above, so the
@@ -117,19 +141,39 @@ The bake checks all of these.
 
 ### Budget — **SOFT**
 
-21. **Target ≤ 40 000 triangles** after modifiers. The bake warns above 40k and hard-errors
-    above 55k.
+21. **Target ≤ 40 000 triangles**, and **≤ ~28 000 vertices**. The bake warns above 40k triangles
+    and hard-errors above 55k.
 
-    For scale: the current procedural rose is 57 344 triangles, so this is *cheaper* than what
-    ships today. At ~40 petals that's about 1 000 triangles per petal, which is a comfortable
-    amount for a smooth curl with a cusped margin.
+    **Vertices are the binding constraint, not triangles.** Measured on the shipped asset:
+    115 KB gzipped over 12 465 vertices, or 9.2 gzipped bytes per vertex against a 300 KB
+    ceiling. Positions are 6 bytes plus morph deltas 6 plus `_ROSE` 4 — 16 bytes a vertex —
+    where indices cost only 6 bytes a triangle. A 30 000-vertex sculpt lands at roughly 92% of
+    budget on its own. Watch the bytes-per-vertex line in the bake's report.
 
-### Optional override — **SOFT**
+    For scale: the scaffold is 12 465 vertices and 22 160 triangles. At ~40 petals that leaves
+    roughly 700 vertices per petal, which is comfortable for a smooth curl with a cusped margin.
+
+### Optional overrides — **SOFT**
 
 22. A vertex group named **`Base`** marks each petal's attachment region explicitly (weight > 0.5).
     Without it the bake infers the attachment as the island vertices nearest the bloom center,
     which works fine for normal petals. Only paint `Base` where the inferred result looks wrong —
     check the bake's output and the `_ROSE.y` debug channel in the browser.
+
+    The generator paints it on the wound heart's spiral segments: a ribbon arc attaches along
+    its whole bottom edge, which spans a range of radii, so the radial-band inference would
+    anchor the rim field to one END of the arc and the breeze, rim ink and wedge would all key
+    to the wrong axis. `Base` membership is also how the bake knows which islands are the
+    heart (`extras.rose.heart`).
+
+    Painting it on one petal does **not** disturb the others: the resolution is per island, and
+    islands you have not painted keep the inferred band. (This was a real bug until 2026-08-04 —
+    a single painted vertex used to silently zero the rim field on every *other* petal, killing
+    the breeze and the rim ink with no error anywhere.)
+
+23. A vertex group named **`NoFurl`** excludes an island from *Rebuild Furled*. Use it for
+    anything whose derived closing looks wrong and which you would rather pose by hand; the
+    tool's `Selected Islands Only` option covers the same need per-run.
 
 ---
 
@@ -153,6 +197,13 @@ petal size and length. Think botanical plate engraving, not photoreal scan.
 outer whorls reflexed (rolling back and under). The eye stays wound shut — no stamens, no
 visible interior.
 
+The generated mesh builds the eye as a **wound spiral strip** — one continuous ribbon
+spiralling out from the axis, cut into 6 islands with an angular overlap so consecutive
+segments shingle like imbricate petals (32 islands total: 6 heart + 26 petals). The defining
+cue of a rose heart is a spiral of overlapping edges seen end-on, and overlap between
+independently placed petals is a coincidence of parameters; a wound ribbon has it by
+construction.
+
 **Pose it will be seen in:** three-quarter, tilted roughly 45–55° so the face is visible *and*
 the sepals and receptacle fan out below the outer whorl. Sculpt the calyx properly; unlike the
 old procedural rose, it will be on screen. The bloom turns slowly and its spin axis traces a
@@ -171,6 +222,28 @@ Don't do these by hand:
   inked petal edge and the breeze weighting, so the margin flutters while the base stays anchored.
 - Computes **boundary distance** per petal: 0 on the open edge, 1 at the interior. Drives the
   engraved contour around every petal.
+- Computes the **midrib coordinate** into `_ROSE2.x`: 0 at a petal's side margins, 1 along its
+  centreline, at every height including the narrow claw where it attaches. It is a geodesic
+  from the side margins only — seeding it from the attachment or the tip would pull the field
+  along the petal, which is what rim distance already is — normalized **within rim bands**
+  rather than per island. That banding is the whole trick: a petal is ~12% of its full width at
+  the base, so an island-normalized field comes back small there and peaks mid-petal, which
+  paints a blush floating in the middle instead of a wedge rooted at the base.
+
+  It is baked as a plain stripe. The V is `midrib × rim` and lives in the shader, where it can
+  be tuned against the print without a re-bake.
+- Bakes **ambient occlusion** into `_ROSE.w`, by ray-casting your actual geometry. This is the
+  one thing the renderer cannot work out for itself — it shades each fragment in isolation and
+  has no idea what is buried behind what — so it is where the throat shadow and the separation
+  between overlapping whorls come from. It is orientation-free (petals are zero-thickness
+  sheets rendered double-sided, so there is no meaningful "outward" to measure a hemisphere
+  about) and distance-weighted rather than binary, which matters: plain visibility saturates at
+  a median of 0.88–1.00 inside a bloom this dense and carries no information at all.
+  0 means unoccluded, so it costs nothing where nothing is buried.
+
+  It follows that **deep, enclosed forms now pay off tonally**. A furled heart with real
+  overlap will print with a dark centre for free; a splayed one will not, no matter what the
+  shader does.
 - Reads the plate index off your material slot and collapses everything to one draw call.
 - Extracts both poses and stores the furled one as a morph target.
 - Converts axes, and **normalizes scale** so the bloom's radius is exactly 1.0 — you can model
@@ -181,18 +254,57 @@ Don't do these by hand:
 
 ## 5. Workflow
 
+### Set up once
+
 ```
-1. Sculpt the open bloom.          # this is Basis
-2. Join everything into `Rose`.    # Ctrl+J, no vertex merging
-3. Assign the four plates.         # L to select an island, pick a slot, Assign
-4. Add the `Furled` shape key and sculpt the bud.
-5. Ctrl+A -> All Transforms. Save.
-6. npm run bake
-7. Look at it in the browser. Go back to 1.
+node scripts/scaffold/fetch_reference.mjs                                   # public-domain reference
+blender -b --factory-startup -P scripts/scaffold/make_reference_blend.py    # places it on planes
 ```
 
-`npm run bake` prints an island count, per-plate area shares, triangle count, and the
-compressed size. Read the island count every time — it is your weld detector.
+Then install the tools: **Preferences → File Paths → Script Directories → +** `<repo>/blender`,
+and enable **Rose Tools** in Add-ons. They appear in the 3D view sidebar under a "Rose" tab.
+
+### Sculpt
+
+```
+1. Append the reference.          # File > Append > reference/reference.blend > Collection > REF
+2. Sculpt the open bloom.         # this is Basis
+3. Join everything into `Rose`.   # Ctrl+J, no vertex merging
+4. Assign the four plates.        # L to select an island, pick a slot, Assign
+5. Rose > Validate.               # catches welds NOW, not after a bake
+6. Rose > Rebuild Furled.         # derives the bud; F9 to tune it live
+7. Ctrl+A -> All Transforms. Save.
+8. npm run bake
+9. Look at it in the browser. Go back to 2.
+```
+
+**Do not sculpt the bud by hand.** *Rebuild Furled* derives it from `Basis` by swinging each
+island upright about its own attachment, which keeps vertex correspondence exact by
+construction. To tune it: set `Furled` to 1 in the shape key list, run the operator, then press
+**F9** and drag the sliders — the bud rebuilds on every change. Re-running is a fixed point, so
+you can do it as often as you like.
+
+`npm run bake` prints an island count, per-plate area shares, triangle count, occlusion
+percentiles and the compressed size. Read the island count every time — it is your weld
+detector, and *Validate* is the same check without the round trip.
+
+### The reference, and what it is good for
+
+The plates and the nursery-catalogue chromolithographs answer different questions, and using
+the wrong one for the wrong thing will cost you.
+
+- **Redouté's plates** are the finest rose drawing ever made and are the aesthetic this piece
+  imitates — but he died in 1840 and hybrid teas date from 1867, so he never drew one. A
+  *centifolia* is **globular**, a packed sphere. Use these for petal shape, margin, calyx and
+  how petals pack. Do not copy the overall form.
+- **The catalogue chromolithographs** are hybrid teas, drawn to show the high centre off, and
+  they are literally chromolithographs — flat spot inks, no gray. What survived their printing
+  will survive ours. Use these for form: whorl heights, how far the guard petals reflex, and
+  above all the heart, which is a **spiral of overlapping edges seen end-on**, never blades
+  radiating from a point.
+
+Images are not packed into `reference.blend`, so appending REF into `rose.blend` costs about
+30 bytes rather than 10 MB. `reference/` is gitignored; the manifest that rebuilds it is not.
 
 ---
 
@@ -201,18 +313,25 @@ compressed size. Read the island count every time — it is your weld detector.
 - [ ] Object named exactly `Rose`, transforms applied, origin on the spin axis
 - [ ] `L` selects exactly one petal, everywhere
 - [ ] Island count from the bake matches your petal count
-- [ ] Four slots, named exactly, every island assigned to exactly one
+- [ ] Five slots, named exactly, every island assigned to exactly one
 - [ ] Exactly two shape keys: `Basis` (open) and `Furled` (bud)
 - [ ] `Decimate` / `Remesh` / `Boolean` / `Weld` / `Bevel` applied
-- [ ] Under 40k triangles
+- [ ] Under 40k triangles **and under ~28k vertices**
 - [ ] Broad forms and hard folds, no micro-detail
+- [ ] **Rose > Validate** is clean
 
 ---
 
 ## 7. Open questions (things this DRAFT may still change)
 
+- **Front/back occlusion.** `_ROSE.w` currently holds one orientation-free value per vertex.
+  Packing front- and back-hemisphere occlusion as two nibbles, selected on `gl_FrontFacing`,
+  would correctly make a guard petal's outer face bright and its inner face dark — which
+  full-sphere occlusion cannot. It needs consistent winding across islands, hand sculpting
+  will produce flipped ones, and the pipeline has no symptom for a flipped normal today. Gated
+  behind adding a per-island winding check to the bake.
 - **Triangle budget** may move once the first real mesh goes through compression. 40k is
-  conservative; the real ceiling is likely 45–55k.
+  conservative; the real ceiling is likely 45–55k. The vertex ceiling is the one to watch.
 - **The `Base` vertex group** may become mandatory if the inferred attachment turns out to be
   unreliable on reflexed outer petals.
 - **Sage** (`#A3AE95`) is deliberately low-chroma. If the calyx reads washed out against the

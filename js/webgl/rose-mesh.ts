@@ -30,10 +30,16 @@ export interface RoseAsset {
   geometry: THREE.BufferGeometry;
   /** 256x1 RGBA8, R = plate index. Indexed by petal, read in the fragment stage. */
   plateLUT: THREE.DataTexture;
-  /** Silhouette reach in the XZ plane, post-normalization. Feeds the fit solve. */
+  /** Silhouette reach in the XZ plane, post-normalization. Fallback for the fit solve. */
   radialExtent: number;
-  /** Reach along the bloom axis. The three-quarter pose needs this for the fit. */
+  /** Reach along the bloom axis. Fallback for the fit solve. */
   axialExtent: number;
+  /**
+   * The bloom's silhouette as a convex polygon in the (radius, axis) half-plane,
+   * covering BOTH poses. This is what the fit solve actually bounds against --
+   * radialExtent x axialExtent is a cylinder whose corner no vertex occupies.
+   */
+  profile: number[][];
   spec: RoseSpec;
 }
 
@@ -45,15 +51,34 @@ export class RoseAssetError extends Error {
 }
 
 /** Plate index used for any petal the bake didn't name. Bone is the majority ink. */
-const PLATE_BONE = 3;
+const PLATE_BONE = 4;
+/** The calyx plate. Islands wearing it are excluded from the wedge. */
+const PLATE_SAGE = 2;
 const LUT_WIDTH = 256;
+
+/** GLSL fract(), so the LUT's per-petal hash matches the one in the shaders. */
+const fract = (x: number) => x - Math.floor(x);
+
+/**
+ * Oldest asset this build can read. Bumped to 3 when the plate indices were
+ * renumbered to make room for crimson: in a version 2 asset plate 3 means BONE,
+ * and bone is ~two thirds of the bloom, so loading one would silently print most
+ * of the flower in the accent ink. Unlike the 1 -> 2 occlusion bump there is no
+ * graceful degradation available, so this refuses rather than guesses.
+ */
+const MIN_EXTRAS_VERSION = 3;
 
 interface RoseExtras {
   version: number;
   islands: number;
   plates: number[];
+  /** Additive since version 3: true for the wound heart's spiral segments.
+   *  Absent on older assets, which degrades to "no heart islands". */
+  heart?: boolean[];
   radialExtent: number;
   axialExtent: number;
+  /** Absent before version 3; the fit solve falls back to the cylinder bound. */
+  profile?: number[][];
   vertices: number;
   triangles: number;
   plate: string;
@@ -69,10 +94,30 @@ interface RoseExtras {
  * lookup is unconditional. It also means a plate can be reassigned at runtime
  * (see rose-probe) without a Blender round trip.
  */
-function buildPlateLUT(plates: number[]): THREE.DataTexture {
+// The wedge on a heart segment, as a fraction of full strength. A full-strength
+// wedge on the spiral's long arc segments prints as disconnected crimson
+// patches that fragment the eye; at ~40% the crimson instead traces the wound
+// crescent, which is where a real bicolour bloom is most saturated. Measured
+// against both extremes on 2026-08-04 -- 0 leaves the eye a blank knot.
+const HEART_WEDGE = 0.4;
+
+function buildPlateLUT(plates: number[], heart: boolean[] = []): THREE.DataTexture {
   const data = new Uint8Array(LUT_WIDTH * 4);
   for (let i = 0; i < LUT_WIDTH; i++) {
-    data[i * 4] = plates[i] ?? PLATE_BONE;
+    const plate = plates[i] ?? PLATE_BONE;
+    data[i * 4] = plate;
+    // G: wedge strength. Off for the calyx, which keeps its flat sage -- sepals
+    // and the receptacle are not petals and have no business blushing. Gating on
+    // "not sage" rather than "is a warm plate" matters: bone is most of the
+    // bloom's area, so gating to the warm minority would hide the wedge.
+    // Softened on the wound heart's spiral segments, see HEART_WEDGE.
+    const gate = plate === PLATE_SAGE ? 0 : heart[i] ? HEART_WEDGE : 1;
+    data[i * 4 + 1] = Math.round(gate * 255);
+    // B: per-petal turn offset, so petals blush to visibly different heights.
+    // A deterministic hash of the petal index -- the same bloom on every load,
+    // and no extra bake data. Real bicolour roses vary this petal to petal; a
+    // single shared turn height would draw a colour contour ring across the bloom.
+    data[i * 4 + 2] = Math.floor(fract(Math.sin(i * 12.9898) * 43758.5453) * 255);
     data[i * 4 + 3] = 255;
   }
   const texture = new THREE.DataTexture(data, LUT_WIDTH, 1, THREE.RGBAFormat);
@@ -125,6 +170,13 @@ export async function loadRoseAsset(): Promise<RoseAsset> {
   geometry.setAttribute('aRose', raw);
   geometry.deleteAttribute('_rose');
 
+  const raw2 = geometry.getAttribute('_rose2');
+  if (!raw2) {
+    throw new RoseAssetError('rose.glb is missing the _ROSE2 attribute -- the bake regressed. See docs/rose-spec.md.');
+  }
+  geometry.setAttribute('aRose2', raw2);
+  geometry.deleteAttribute('_rose2');
+
   if (!geometry.morphAttributes.position?.length) {
     throw new RoseAssetError('rose.glb has no morph target; the bloom reveal has nothing to animate');
   }
@@ -132,6 +184,12 @@ export async function loadRoseAsset(): Promise<RoseAsset> {
   const extras = (gltf.userData?.rose ?? gltf.scene.userData?.rose) as RoseExtras | undefined;
   if (!extras) {
     throw new RoseAssetError('rose.glb carries no extras.rose; the plate table and extents are missing');
+  }
+  if (!(extras.version >= MIN_EXTRAS_VERSION)) {
+    throw new RoseAssetError(
+      `rose.glb is version ${extras.version}, but this build needs ${MIN_EXTRAS_VERSION}. ` +
+        'Its plate indices predate the crimson plate, so bone petals would print crimson. Run `npm run bake`.',
+    );
   }
 
   if (import.meta.env.DEV) {
@@ -145,11 +203,24 @@ export async function loadRoseAsset(): Promise<RoseAsset> {
     );
   }
 
+  // Falling back to the four corners of the cylinder reproduces the pre-profile
+  // fit exactly, so an asset without one frames as it always did rather than
+  // collapsing to nothing.
+  const profile = extras.profile?.length
+    ? extras.profile
+    : [
+        [extras.radialExtent, extras.axialExtent],
+        [extras.radialExtent, -extras.axialExtent],
+        [0, extras.axialExtent],
+        [0, -extras.axialExtent],
+      ];
+
   return {
     geometry,
-    plateLUT: buildPlateLUT(extras.plates),
+    plateLUT: buildPlateLUT(extras.plates, extras.heart ?? []),
     radialExtent: extras.radialExtent,
     axialExtent: extras.axialExtent,
+    profile,
     spec: { plate: extras.plate, caption: extras.caption },
   };
 }

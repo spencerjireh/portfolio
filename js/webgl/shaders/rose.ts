@@ -21,6 +21,7 @@
  */
 
 import * as THREE from 'three';
+import { PLATE_CRIMSON } from '../rose-params';
 
 /**
  * Debug channels written to .b. Must match rose-probe's menu.
@@ -40,6 +41,9 @@ export const DEBUG_CHANNEL = {
   PETAL: 6,
   AXIS_R: 7,
   RAW_LUMA: 8,
+  AO: 9,
+  MIDRIB: 10,
+  WEDGE: 11,
 } as const;
 
 export const roseShader = {
@@ -61,18 +65,26 @@ export const roseShader = {
     // Nearly tripled for the mesh -- with ~35 overlapping petals this is the
     // term doing the most work to make the bloom read as layers rather than one
     // murky field, and at 0.3 it was far too weak to separate them.
-    u_depthRef: { value: -3.0 },
+    //
+    // OVERWRITTEN AT CONSTRUCTION from -camera.position.z (three-manager). This
+    // default only applies if the material is used outside that path; it is not
+    // the shipped value, and editing it here changes nothing.
+    u_depthRef: { value: -6.0 },
     u_depthLift: { value: 0.85 },
 
     // Engraved crease, keyed to distance from the petal's own boundary. On the
     // old fused surface this could only find the seam between scallops; with
     // separate islands it draws every petal's contour.
     u_creaseWidth: { value: 0.4 },
-    u_creaseDepth: { value: 0.68 },
+    u_creaseDepth: { value: 0.78 },
 
     // Darkest printable band: bone-on-void has no gray, so a zero band is a
     // hole in the silhouette rather than a shadow.
-    u_shadowFloor: { value: 0.3 },
+    // 0.30 kept every shaded surface at mid stipple and the print read flat;
+    // 0.20 lets recesses drop to a sparse dark field without cutting the
+    // silhouette into islands (verified across three poses 2026-08-04). Zero
+    // is still forbidden -- a true hole reads as void, not shadow.
+    u_shadowFloor: { value: 0.2 },
     // Densest printable band, deliberately under 1.0. At exactly 1.0 every
     // Bayer cell passes and the majority plate prints as flat unbroken ink --
     // the largest region of the bloom loses its halftone.
@@ -82,7 +94,10 @@ export const roseShader = {
     // is shaping the dot-density curve within a petal, so it is wide and
     // near-linear.
     //
-    // Measured against the generated bloom (scripts/make_rose_blend.py).
+    // Measured against the SCAFFOLD bloom (scripts/scaffold/make_rose_blend.py)
+    // with occlusion at 0.5. These are provisional by construction: rose.blend is
+    // about to be hand-sculpted, and that invalidates them completely. Do not
+    // invest in refining them against this mesh.
     // RE-SOLVE AFTER ANY CHANGE TO THE MESH OR THE SHADING TERMS ABOVE:
     //   __rose.debug(1); __rose.measure()
     // and take the reported P2/P98. This window is worth almost nothing carried
@@ -93,8 +108,14 @@ export const roseShader = {
     // and 40% of the print saturated to flat unbroken ink. Fitted to the
     // placeholder (0.51/1.00) it sat ABOVE this bloom's and 85% crushed to the
     // shadow floor -- a dark blob. Both looked like "the geometry is wrong".
-    u_toneBlack: { value: 0.09 },
-    u_toneWhite: { value: 0.83 },
+    // Averaged over three poses around the precession cycle: the silhouette
+    // changes enough across 44s to move P2/P98 by ~0.03, so a single reading
+    // fits the window to whichever frame you happened to catch.
+    // Re-solved 2026-08-04 against the 43-island mesh (denser bloom, deeper
+    // occlusion, base shade): clip fractions balanced with a bias toward
+    // keeping form in the lit petals.
+    u_toneBlack: { value: 0.02 },
+    u_toneWhite: { value: 0.6 },
     u_toneGamma: { value: 0.9 },
 
     // Engraved outline: near-silhouette darkening, applied last so it draws thin
@@ -107,11 +128,40 @@ export const roseShader = {
     u_rimInkStart: { value: 0.9 },
     u_rimInk: { value: 0.85 },
 
-    // Furl occlusion: the wound centre sits deep in its own well. Without it the
-    // depth lift prints the eye as the brightest thing on the plate, purely
-    // because it leans nearest the camera -- a flare where a rose has its
-    // deepest shadow. Radii are fractions of the bloom's radial extent.
-    u_furlShade: { value: 0.62 },
+    // Baked occlusion, from _ROSE.w. Distance-weighted cavity occlusion measured
+    // against the real geometry, so it knows what is buried behind what -- which
+    // is the one thing no amount of per-fragment shading can work out. It is what
+    // supplies the throat shadow and the separation between overlapping whorls.
+    //
+    // Gamma > 1 on purpose: the measured field is top-heavy (p50 ~0.38, p98
+    // ~0.80), and squaring it concentrates the darkening into genuinely buried
+    // geometry instead of dimming the whole bloom uniformly.
+    // Measured, and worth knowing before you retune: with the tone window
+    // re-solved to the measured P2/P98 at each setting, the windowed histogram
+    // barely moves across the whole range (10th-90th spread 0.510 at strength 0
+    // against 0.557 at 0.65). The window normalizes away almost everything a
+    // percentile can see. AO's value is not in the DISTRIBUTION, it is in WHERE
+    // the darkness lands -- the throat and the overlaps rather than wherever
+    // lambert happened to put it. So the numbers set the window and the eye has
+    // to pick this. Judge it from dithered screenshots only.
+    u_aoStrength: { value: 0.5 },
+    u_aoGamma: { value: 1.6 },
+
+    // Shade rooted at the petal's attachment, fading out along the rim field.
+    // A broad guard petal facing the camera has a slowly-turning normal and
+    // near-zero occlusion, so NOTHING else modulates it and it prints as a
+    // blank bone blob -- tone cannot describe a flat surface. This gradient is
+    // geometry the lighting cannot see: every real petal darkens into its own
+    // throat. Runs pre-window like AO, so the P2/P98 re-solve accounts for it.
+    u_baseShade: { value: 0.3 },
+    u_baseShadeSpan: { value: 0.55 },
+
+    // Furl occlusion: the hand-rolled ancestor of u_aoStrength, keyed on radius
+    // alone. Held at 1.0 (off) since the bake started supplying real occlusion --
+    // the two describe the same shadow, and stacked they printed the eye as a
+    // black hole. Kept, not deleted: if a future sculpt opens its centre enough
+    // that the eye stops reading as deep, this is the dial that fakes it back.
+    u_furlShade: { value: 1.0 },
     u_furlR0: { value: 0.05 },
     u_furlR1: { value: 0.25 },
 
@@ -121,14 +171,61 @@ export const roseShader = {
     // forms by assigning them tones, not by simulating light.
     u_petalToneAmp: { value: 0.05 },
 
-    // Per-petal plate table, 256x1 RGBA8, R = plate index. A texture rather than
-    // a uniform array because the index comes from a vertex attribute.
+    // Per-petal plate table, 256x1 RGBA8. R = plate index, G = wedge strength,
+    // B = per-petal turn offset. A texture rather than a uniform array because
+    // the index comes from a vertex attribute.
     u_plateLUT: { value: null as THREE.Texture | null },
+
+    // The V-wedge: crimson at the petal's base along its midrib, fading to the
+    // petal's own plate at the flanks and tip. A bicolour rose, drawn the way a
+    // chromolithograph draws one -- not by mixing ink but by interleaving two
+    // stones' dots, which is what thresholding the plate choice against an
+    // ordered screen does.
+    //
+    // Keyed to GEOMETRY (midrib x rim), never to luma. Keying colour to tone was
+    // tried in this file's history and printed like an oil slick, because the
+    // plate boundaries became contour lines of the lighting running across
+    // forms. A wedge cannot do that: the fields it reads are baked into the
+    // mesh, so it cannot flicker in the breeze or swing with the spin.
+    //
+    // How far up the petal the wedge reaches. rim0 is deliberately NOT 0: in a
+    // hybrid tea most petals' true attachment is buried behind the petal in
+    // front, so a wedge rooted at rim 0 would be invisible over most of the
+    // bloom. Root it where the petal visually emerges.
+    u_wedgeRim0: { value: 0.22 },
+    // Wedge coverage is re-solved against the MESH DENSITY, not fixed: on the
+    // 32-island bloom 0.80/0.60 landed crimson at ~15% of print; the 43-island
+    // bloom occludes more petal bases and needed 0.84/0.72 for the same share.
+    // Solve via the channel-11 mean over three poses (~= crimson print share).
+    u_wedgeRim1: { value: 0.84 },
+    // Fraction of the half-width the crimson claims at the base, and how soft
+    // the crossover is. Softness is in midrib units, so it widens as the petal does.
+    //
+    // Soft has to be WIDE -- 0.45, not the 0.18 that looks right on paper. The
+    // crossover is where the two inks interleave their dots, and at ~400 dots
+    // across the bloom a narrow band is only a few dots deep, which quantizes to
+    // a torn hard edge rather than a blend. This is the difference between a
+    // gradient and a shape cut out of red paper.
+    u_wedgeSpan: { value: 0.72 },
+    u_wedgeSoft: { value: 0.45 },
+    // Spread in where petals turn, from the LUT's per-petal hash. Real bicolours
+    // blush to visibly different heights; without this every petal turns at the
+    // same place and the bloom grows a colour contour ring.
+    u_wedgeTurnAmp: { value: 0.14 },
+    u_wedgeStrength: { value: 1.0 },
 
     // Breeze. u_bloom is 1 - morph influence, so a furled bud does not flutter.
     // The radial ramp is how free a petal is: anchored at the eye, loose at the rim.
     u_time: { value: 0.0 },
-    u_windAmp: { value: 0.013 },
+    // MODEL space, so the world-space gust scales with the group. The fit solve
+    // grew the bloom from 0.62 to ~0.84, which multiplied the travel by 1.35 and
+    // took it from "barely there" to visible wobble; 0.013 * 0.62/0.84 restores
+    // the ~2-dot peak this was tuned to.
+    // 0.0096 moved the rim ~2.6px -- one to two dither cells, quantized to
+    // stillness (the same trap the bouquet hit: motion under a cell vanishes).
+    // 0.03 moves 5.9% of covered pixels at full gust, matching the footprint
+    // the bouquet-era breeze landed on.
+    u_windAmp: { value: 0.03 },
     u_windGust: { value: 0.0 },
     u_bloom: { value: 0.0 },
     u_openR0: { value: 0.25 },
@@ -139,8 +236,11 @@ export const roseShader = {
 
   vertexShader: /* glsl */ `
     // Baked per-vertex data. See docs/rose-spec.md for how each channel is derived.
-    //   .x petal index / 255   .y rim distance   .z boundary distance   .w spare
+    //   .x petal index / 255   .y rim distance   .z boundary distance   .w occlusion
     attribute vec4 aRose;
+    // .x midrib: 0 at the petal's side margins, 1 along its centreline, at every
+    // height. The rest is reserved. See rose_mesh.midrib_coordinate.
+    attribute vec4 aRose2;
 
     uniform float u_time;
     uniform float u_windAmp;
@@ -154,6 +254,8 @@ export const roseShader = {
     varying float vRim;
     varying float vBoundary;
     varying float vAxisR;
+    varying float vAO;
+    varying float vMidrib;
 
     // Supplies morphTargetInfluences, morphTargetBaseInfluence and getMorph().
     // Both chunks self-guard on USE_MORPHTARGETS, which the renderer defines
@@ -176,6 +278,8 @@ export const roseShader = {
       vPetal = floor(aRose.x * 255.0 + 0.5);
       vRim = aRose.y;
       vBoundary = aRose.z;
+      vAO = aRose.w;
+      vMidrib = aRose2.x;
 
       // glTF is Y-up, so the bloom axis is +Y and "radial" is the XZ plane.
       // One varying replaces the old vOpen/vFurl pair -- both were spatial
@@ -234,15 +338,38 @@ export const roseShader = {
     uniform float u_furlShade;
     uniform float u_furlR0;
     uniform float u_furlR1;
+    uniform float u_aoStrength;
+    uniform float u_aoGamma;
+    uniform float u_baseShade;
+    uniform float u_baseShadeSpan;
+    uniform float u_bloom;
     uniform float u_petalToneAmp;
     uniform sampler2D u_plateLUT;
+    uniform float u_wedgeRim0;
+    uniform float u_wedgeRim1;
+    uniform float u_wedgeSpan;
+    uniform float u_wedgeSoft;
+    uniform float u_wedgeTurnAmp;
+    uniform float u_wedgeStrength;
     uniform float u_debugChannel;
+
+    // Interleaved gradient noise. This is the ordered screen the PLATE decision
+    // is thresholded against, and it must not share a phase with the Bayer
+    // matrix the dither pass thresholds TONE against -- on a shared phase the
+    // ink boundary locks to the dot lattice and prints as a hard seam instead of
+    // two inks interleaving. IGN is decorrelated from Bayer by construction and
+    // needs no texture.
+    float ign(vec2 p) {
+      return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+    }
 
     varying vec3 vViewPos;
     varying highp float vPetal;
     varying float vRim;
     varying float vBoundary;
     varying float vAxisR;
+    varying float vAO;
+    varying float vMidrib;
 
     float hash(float n) {
       return fract(sin(n * 12.9898) * 43758.5453) * 2.0 - 1.0;
@@ -272,6 +399,28 @@ export const roseShader = {
 
       float furl = 1.0 - smoothstep(u_furlR0, u_furlR1, vAxisR);
       luma *= mix(1.0, u_furlShade, furl);
+
+      // Baked occlusion. Grouped here with the furl shade because they answer
+      // the same question -- how buried is this fragment -- and placed with
+      // deliberate care in the chain:
+      //   AFTER the clamp above, or the lit centre's headroom eats the multiply;
+      //   BEFORE the tone window, so occlusion participates in the dot-density
+      //     mapping and preWindow still describes what the window compares --
+      //     the documented debug(1) -> P2/P98 re-solve depends on that;
+      //   NEVER after the shadow floor, which would let it punch holes in the
+      //     silhouette, a privilege reserved for the outline and rim ink.
+      // Multiply rather than subtract: a subtract drives already-dark regions
+      // negative, they clamp, and the window then maps a large flat region onto
+      // exactly the floor -- the dark-blob failure recorded above.
+      // Scaled by u_bloom so a petal wrapped on the outside of the bud is not
+      // wearing the shadow it will only have once the bloom is open.
+      float ao = pow(vAO, u_aoGamma);
+      luma *= mix(1.0, 1.0 - u_aoStrength, ao * u_bloom);
+
+      // Base shade: darken toward the attachment, full brightness by
+      // u_baseShadeSpan of the rim field. See the uniform's comment -- this is
+      // the only term that puts form on a broad lit petal facing the camera.
+      luma *= mix(1.0 - u_baseShade, 1.0, smoothstep(0.0, u_baseShadeSpan, vRim));
 
       // Snap to the exact integer before hashing. The varying is constant per
       // island in principle, but barycentric interpolation can land a few ULPs
@@ -309,7 +458,27 @@ export const roseShader = {
       // Plate select: ink is a property of the PETAL, assigned by hand in
       // Blender and baked in. One fetch replaces the old station-threshold
       // solve, along with its measured-CDF fragility.
-      float plate = floor(texture2D(u_plateLUT, vec2((petal + 0.5) / 256.0, 0.5)).r * 255.0 + 0.5);
+      vec4 lut = texture2D(u_plateLUT, vec2((petal + 0.5) / 256.0, 0.5));
+      float plate = floor(lut.r * 255.0 + 0.5);
+
+      // The V-wedge, laid over the petal's own plate.
+      //
+      // reach is how far up the petal the crimson still runs: 1 at the base,
+      // 0 past the tip. span is how much of the half-width it claims AT THIS
+      // HEIGHT. Their product is the V -- wide at the base, narrowing to a
+      // midrib stripe, gone before the margin.
+      //
+      // lut.g gates it off entirely for the calyx, which keeps its flat sage.
+      // The gate is "not sage" rather than "is a warm plate" on purpose: bone is
+      // most of the bloom's area, and blushing only the warm minority would
+      // leave the wedge almost invisible.
+      float turn = (lut.b - 0.5) * u_wedgeTurnAmp;
+      float reach = 1.0 - smoothstep(u_wedgeRim0 + turn, u_wedgeRim1 + turn, vRim);
+      float span = u_wedgeSpan * reach;
+      float wedge = smoothstep(1.0 - span, 1.0 - span + u_wedgeSoft, vMidrib) * u_wedgeStrength * lut.g;
+      // gl_FragCoord in the scene target IS the low-res texel lattice the dither
+      // samples, so the two screens share a grid but not a value.
+      plate = mix(plate, ${PLATE_CRIMSON}.0, step(ign(gl_FragCoord.xy), wedge));
 
       // Debug channel. u_debugChannel is uniform across the draw, so this
       // branch is uniform control flow and costs nothing in production.
@@ -322,7 +491,10 @@ export const roseShader = {
         else if (u_debugChannel < 5.5) dbg = ndl * 0.5 + 0.5;
         else if (u_debugChannel < 6.5) dbg = petal / 255.0;
         else if (u_debugChannel < 7.5) dbg = vAxisR;
-        else dbg = rawLuma;
+        else if (u_debugChannel < 8.5) dbg = rawLuma;
+        else if (u_debugChannel < 9.5) dbg = vAO;
+        else if (u_debugChannel < 10.5) dbg = vMidrib;
+        else dbg = wedge;
       }
 
       gl_FragColor = vec4(clamp(luma, 0.0, 1.0), plate * (1.0 / 15.0), clamp(dbg, 0.0, 1.0), 1.0);

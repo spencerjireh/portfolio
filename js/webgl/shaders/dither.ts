@@ -11,7 +11,7 @@
  */
 
 import * as THREE from 'three';
-import { INK_MADDER, INK_ROSE, INK_SAGE } from '../rose-params';
+import { INK_CRIMSON, INK_MADDER, INK_ROSE, INK_SAGE } from '../rose-params';
 
 export const ditherShader = {
   uniforms: {
@@ -20,20 +20,25 @@ export const ditherShader = {
     u_lowResolution: { value: new THREE.Vector2(1, 1) },
     u_boneColor: { value: new THREE.Vector3(0.953, 0.941, 0.91) },
     u_voidColor: { value: new THREE.Vector3(0.024, 0.027, 0.031) },
-    // Plate inks. The index is the PETAL's plate, not a tonal band: 0 = rose,
-    // 1 = madder, 2 = sage, 3 = bone (which falls through to u_boneColor).
-    // Every petal prints in exactly one of these edge to edge, and the Bayer
-    // density below carries its shading.
+    // Plate inks, in the canonical order documented in rose-params.ts:
+    // 0 = rose, 1 = madder, 2 = sage, 3 = crimson, 4 = bone (u_boneColor).
+    // The index is the PETAL's plate, not a tonal band -- except crimson, which
+    // the rose shader's wedge paints from geometry within a petal.
     u_ink0: { value: new THREE.Vector3(...INK_ROSE) },
     u_ink1: { value: new THREE.Vector3(...INK_MADDER) },
     u_ink2: { value: new THREE.Vector3(...INK_SAGE) },
+    u_ink3: { value: new THREE.Vector3(...INK_CRIMSON) },
     // Stretch: cursor shimmer via displacement buffer (no-op at strength 0)
     tDisplacement: { value: null as THREE.Texture | null },
     u_shimmerStrength: { value: 0.0 },
     // Printed-index clearance: rose luma fades to void inside/near this UV
     // rect (min.xy, max.xy). Defaults offscreen = no fade.
     u_voidRect: { value: new THREE.Vector4(-1, -1, -1, -1) },
-    u_voidFeather: { value: 40.0 },
+    // Texels, not pixels. Tightened from 40 (~80 CSS px) once the fit solve grew
+    // the bloom into the printed index's corner: at the old width the fade ate a
+    // visible bite out of the silhouette and read as damage, where a short one
+    // reads as a reserve left in the plate for the type.
+    u_voidFeather: { value: 24.0 },
   },
 
   vertexShader: /* glsl */ `
@@ -54,6 +59,7 @@ export const ditherShader = {
     uniform vec3 u_ink0;
     uniform vec3 u_ink1;
     uniform vec3 u_ink2;
+    uniform vec3 u_ink3;
     uniform sampler2D tDisplacement;
     uniform float u_shimmerStrength;
     uniform vec4 u_voidRect;
@@ -72,14 +78,17 @@ export const ditherShader = {
       vec2 c = clamp(p, u_voidRect.xy * u_lowResolution, u_voidRect.zw * u_lowResolution);
       luma *= smoothstep(0.0, u_voidFeather, length(p - c));
 
-      // Plate select via a step/mix chain: four taps, branchless, and cheaper
-      // than the equivalent conditional. Bone is last so any out-of-range index
-      // degrades to the majority plate rather than to an accent ink.
+      // Plate select via a step/mix chain: branchless, and cheaper than the
+      // equivalent conditional. Bone is last so any out-of-range index degrades
+      // to the majority plate rather than to an accent ink -- which is why
+      // crimson was inserted at 3 and bone moved to 4, rather than the reverse.
+      // Order is canonical; see rose-params.ts.
       float idx = floor(scene.g * 15.0 + 0.5);
       vec3 ink = u_ink0;
       ink = mix(ink, u_ink1, step(0.5, idx));
       ink = mix(ink, u_ink2, step(1.5, idx));
-      ink = mix(ink, u_boneColor, step(2.5, idx));
+      ink = mix(ink, u_ink3, step(2.5, idx));
+      ink = mix(ink, u_boneColor, step(3.5, idx));
 
       // Each low-res texel maps to exactly one Bayer cell (Repeat wrapping tiles it)
       float threshold = texture2D(tBayer, (vUv * u_lowResolution) / 8.0).r;

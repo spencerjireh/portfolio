@@ -29,8 +29,7 @@ export const FALLBACK_SPEC: RoseSpec = {
  * Spot inks, raw sRGB components /255. Chosen light enough to survive
  * quantization against the void.
  *
- * Four inks. Ink is keyed to PETAL IDENTITY, not to tone: each petal prints in
- * one flat ink edge to edge and the Bayer dot density alone shades it. That is
+ * Ink is keyed to PETAL IDENTITY, not to tone: a petal owns its plate. That is
  * the constraint that makes a hue choice safe. The print carried six inks once,
  * keyed to tone, and spread across a tonal ramp they read as a rainbow -- the
  * green in particular landed as an olive stain on whichever petals happened to
@@ -39,26 +38,42 @@ export const FALLBACK_SPEC: RoseSpec = {
  *
  * Sage is the return of a green on those terms: confined to the calyx, low
  * chroma, and unable to leak onto a petal because the petal owns its plate.
+ *
+ * Crimson is the exception, and a deliberate one. It is not assigned per petal;
+ * the wedge in shaders/rose.ts paints it from the petal's own GEOMETRY -- deep
+ * at the base along the midrib, gone by the margin. That still keeps colour off
+ * the lighting: a wedge cannot flicker in the breeze or swing with the spin,
+ * because the field it reads is baked into the mesh. It is also the darkest ink
+ * by a distance, so watch it against the void where the print is already sparse.
  */
 export const INK_ROSE = [0.808, 0.576, 0.518] as const; // #CE9384
 export const INK_MADDER = [0.753, 0.42, 0.357] as const; // #C06B5B
 export const INK_SAGE = [0.639, 0.682, 0.584] as const; // #A3AE95
+export const INK_CRIMSON = [0.686, 0.294, 0.275] as const; // #AF4B46
 
 /**
- * Plate separation: each island prints in ONE flat ink, assigned BY HAND via
- * Blender material slots and baked into the mesh -- a chromolithograph stone,
- * not a tonal separation.
+ * Plate separation: a chromolithograph stone, not a tonal separation.
  *
- * Index order must match the dither shader's decode chain:
- * 0 = rose, 1 = madder, 2 = sage, 3 = bone.
+ * CANONICAL ORDER -- docs/rose-spec.md section 1 is the table this must match:
  *
- * Bone is the dominant plate by a wide margin, with the warm inks as accents on
- * a minority of petals and sage on the calyx. There are no thresholds to solve
- * any more: the old station-based edges were fitted to a measured area CDF and
- * were violently sensitive (0.404 -> 0.406 swung bone coverage 71% -> 57%).
- * Composition is now a modelling decision.
+ *   0 = rose   1 = madder   2 = sage   3 = crimson   4 = bone
+ *
+ * The same order is restated in shaders/dither.ts (the decode chain),
+ * rose-mesh.ts, rose-probe.ts, scripts/bake_mesh.py, scripts/lib/rose-glb.mjs
+ * and blender/addons/rose_tools/ops.py. It cannot be shared across the
+ * Python/JS/GLSL boundary, so those sites all name this comment.
+ *
+ * BONE MUST STAY LAST. The dither chain's final `step` is a fallthrough, so an
+ * out-of-range index degrades to the majority plate rather than to an accent.
+ *
+ * Bone dominates by a wide margin, with the warm inks as accents on a minority
+ * of petals and sage on the calyx. There are no thresholds to solve any more:
+ * the old station-based edges were fitted to a measured area CDF and were
+ * violently sensitive (0.404 -> 0.406 swung bone coverage 71% -> 57%).
+ * Composition is a modelling decision.
  */
-export const PLATE_COUNT = 4;
+export const PLATE_COUNT = 5;
+export const PLATE_CRIMSON = 3;
 
 /**
  * Specimen pose.
@@ -68,19 +83,22 @@ export const PLATE_COUNT = 4;
  * nothing underneath worth showing. The sculpt has a calyx and receptacle, so
  * the pose opens up to three-quarter and fans the sepals below the outer whorl.
  *
- * PROVISIONAL: the exact angle can only be set against the real mesh. It is
- * coupled -- raising |TILT_X| raises the worst-case pitch in the fit solve,
- * which raises nearExtent, which SHRINKS fitScale. The bloom gets smaller as
- * you tilt it, so TILT_X, ROSE_SCALE, ROSE_CENTER_NDC_X and ROSE_SHIFT_Y have
- * to be tuned as one group.
+ * Tilt is very nearly free, which the comment here used to deny. It claimed
+ * that raising |TILT_X| shrinks the bloom via the fit solve. That was written
+ * for the old flat parametric rosette and is not true of a bloom with depth:
+ * measured on this mesh, the vertical requirement FALLS as it tilts (0.801 at
+ * pitch 0.691, 0.720 at 1.011), because a squat disc loses vertical silhouette
+ * faster than it gains depth toward the camera. Pick the angle for the form.
  *
  * The small screen-space roll keeps the silhouette off bilateral symmetry.
  */
 export const POSE = {
-  // -0.55 measured against the generated bloom. -0.85 was tried and looks down
-  // INTO the flower, splaying the heart across the silhouette; shallower keeps
-  // the whorls concentric while still fanning the sepals below the outer petals.
-  TILT_X: -0.55,
+  // 50 degrees, inside the 45-55 the spec asks for. -0.55 was fitted to a bloom
+  // whose heart splayed flat across the silhouette, where looking further into
+  // the flower only exposed the defect; with the whorls nested into a real cone
+  // the oblique view is what the form is for, and it is what puts the calyx on
+  // screen at all.
+  TILT_X: -0.87,
   ROLL_Z: 0.14,
 } as const;
 
@@ -110,13 +128,12 @@ export const PRECESS = {
  * reads as air rather than wobble. Tuned to "barely there": peak rim travel
  * is about two dither dots.
  *
- * AMPLITUDE keeps its meaning across the geometry swap because the bake
- * normalizes the bloom's radius and ROSE_SCALE is unchanged -- world units per
- * dot are the same as they were.
+ * Rim travel lives in shaders/rose.ts as u_windAmp, in MODEL space -- there was
+ * an AMPLITUDE here too, read by nothing, which is exactly the sort of dial that
+ * gets tuned for an hour with no effect. Removed rather than wired: it would
+ * have to be re-divided by the fit scale on every resize to mean anything.
  */
 export const WIND = {
-  /** Rim travel at full gust, world units (~2 dots at the current fit scale) */
-  AMPLITUDE: 0.013,
   /** Whole-bloom nod at full gust (radians) */
   NOD: 0.011,
   /** Seconds the nod trails the petals by */

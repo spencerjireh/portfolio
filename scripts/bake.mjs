@@ -104,8 +104,10 @@ function runBlenderMesh() {
 if (!existsSync(BLEND) && !process.env.BAKE_BPY) {
   die(
     `rose.blend not found at ${BLEND}.\n\n` +
-      '  If the sculpt does not exist yet, regenerate the stand-in instead:\n\n' +
-      '    node scripts/make-placeholder.mjs',
+      '  It is the hand-sculpted source of truth and should be in git. Restore it:\n\n' +
+      '    git checkout rose.blend\n\n' +
+      '  Only if no sculpt has ever existed, emit a fresh starting cage:\n\n' +
+      '    blender -b --factory-startup -P scripts/scaffold/make_rose_blend.py -- --out rose.blend',
   );
 }
 
@@ -127,9 +129,11 @@ const report = await writeRoseGlb({
   positions: slice('positions', Float32Array),
   deltas: slice('deltas', Float32Array),
   rose: slice('rose', Uint8Array),
+  rose2: slice('rose2', Uint8Array),
   indices: slice('indices', Uint32Array),
   meta: {
     plates: manifest.plates,
+    heart: manifest.heart,
     islands: manifest.islands,
     plate: process.env.ROSE_PLATE ?? 'PL. I',
     caption: process.env.ROSE_CAPTION ?? 'Rosa × odorata',
