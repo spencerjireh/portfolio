@@ -129,6 +129,7 @@ js/
     ├── scene-controller.ts    # Mouse tracking, idle, bloom reveal, plate density ease
     ├── plate-restrike.ts      # Takes the plate off the table when a record replaces it
     ├── rose-mesh.ts           # GLB load + morph target
+    ├── rose-scatter.ts        # Fallen-petal extraction from the baked islands
     └── shaders/               # rose, dither, displacement
 
 css/
@@ -177,6 +178,24 @@ the fourth; it is set in ink by choice, so red is now reserved for the chat and 
   underline instead.
 - Square corners; `--border-radius-*` are all 0 except `--border-radius-full`.
 
+**Micro-strikes.** A compact mark's inversion is a strike, not a switch: the ink block resolves
+through the same 8x8 screen the records dissolve through. The block is a `::before` masked by
+`--bayer-screen` (now on `:root`, so records and marks share one screen) and driven by the
+registered `--mark-ink` — which MUST keep `inherits: true`, because a non-inheriting registered
+property never reaches a pseudo-element. `mask-composite: add` cannot reach zero coverage, so
+`opacity: calc(var(--mark-ink) * 3)` finishes the job. The whole thing is fenced in
+`@supports (mask-composite: add)` with the solid-invert rules left standing as the fallback.
+The chat slip (≥640px) opens and closes through the legend's own `legend-reform`/`legend-erode`
+keyframes via `is-opening`/`is-closing` (animationend cleans up in chat-widget.ts, and a resize
+across 640px mid-strike is cleaned there too, or the classes strand); below 640px the modal
+slide stays — a full sheet rises, like the second sheet.
+
+**The pressman's seal.** `.edition-row` sets the edition line against `.edition-seal`, an inline
+guilloche SVG in `index.html` — hairline `currentColor` rings, engraved rather than printed. The
+generator was a throwaway script; the SVG in the markup is the artifact. Few strands at low
+frequency on purpose: dense banknote lacework collapses into gray tone at 56px, which the
+two-tone rule does not allow.
+
 ## Shader Conventions
 
 Shaders export `{ vertexShader, fragmentShader }` with GLSL template strings. Uniforms defined at
@@ -196,6 +215,35 @@ otherwise the loop dozes off mid-fade and leaves the print half-inked.
 The CSS dissolve screens the legend's *type* through the same 8x8 matrix, authored as an SVG
 data URI in `components.css`. The two cannot generate each other (one is a `DataTexture`, one a
 data URI), so they are kept in step by hand — `shaders/dither.ts` is the source of truth.
+
+### The table's depth
+
+The table is not flat. Three fallen petals — extracted at load from the bloom's own outer
+islands (`rose-scatter.ts`; petals are connected components keyed by the `aRose.x` byte, and
+high ids are the guard petals a rose actually drops) — lie at real scene depths, and the
+pointer drives a pure camera translation (`setParallax`), so the litter layers against the
+sheet while the bloom, which recovers 75% of the camera shift (`PARALLAX.ROSE_FOLLOW`, applied
+by `applyRoseOffset`, the ONE writer of the group's x/y), sits nearly still. Quieting the bloom
+by shrinking camera travel instead would kill the layering: the petal-to-petal differential has
+to clear a 2px dither cell or it quantizes to stillness. The scatter shares the rose shader and
+plate LUT but diverges where a lone petal differs from one in a bloom: no depth lift, no crimson
+wedge (both printed as flat stains on a petal lying face-up), zeroed baked AO, collapsed
+openRamp (recentred geometry no longer measures distance from the bloom axis), and a
+paper-twitch breeze. `u_printDensity` screens the whole target, so the litter lifts off the
+table with the plate for free.
+
+The cursor moves the petals themselves: a spring-driven radial shove in the rose vertex shader
+(`u_pushPoint`/`u_push`), gated exactly like the gust — rim² weighting, so the base holds and
+the margin gives — with the pointer dropped onto the bloom plane and carried into model space
+per frame (`updatePush`). The spring (`PUSH` in rose-params.ts) is deliberately underdamped;
+the overshoot and elastic recoil are what read as physical. There is no ink wake — the hand
+moves the flower, not the print (the corrected dither threshold floor remains as a bug fix on
+the dormant cursor-shimmer stretch).
+
+The amplitude bound: the breeze, the push (beyond `HULL_PAD`), and the parallax residual all
+spend the same FILL slack at the fit's binding wall (~0.049 of ~0.057 world worst-case). The
+dials are `PUSH.AMP` and the `PARALLAX` amplitudes — never `HULL_PAD`, and raising one means
+lowering another.
 
 ## Deployment
 
