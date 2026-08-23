@@ -9,7 +9,7 @@
  * the rest of the page is unaffected.
  */
 
-import { PARALLAX, PUSH, type RoseSpec, SCROLL } from './rose-params';
+import { LEAN, PARALLAX, type RoseSpec, SCROLL } from './rose-params';
 import type { ThreeManager } from './three-manager';
 
 interface MousePos {
@@ -75,11 +75,13 @@ export class SceneController {
   // snap the plate.
   private parallaxScroll: number = 0;
 
-  // The hand: a spring on the cursor's push into the bloom. Underdamped on
-  // purpose -- the petals overshoot and settle, which is what reads as
-  // physical rather than animated.
-  private push: number = 0;
-  private pushVel: number = 0;
+  // The hand: the bloom leans away from the pointer, sprung. Two axes,
+  // mildly underdamped on purpose -- the settle's hint of overshoot is what
+  // reads as physical rather than animated.
+  private leanX: number = 0;
+  private leanVelX: number = 0;
+  private leanY: number = 0;
+  private leanVelY: number = 0;
 
   // Mouse state (retained for the cursor-shimmer stretch)
   mousePos: MousePos;
@@ -364,17 +366,48 @@ export class SceneController {
         (this.mousePos.y - 0.5) * 2 * PARALLAX.Y + this.parallaxScroll,
       );
 
-      // The hand's push, sprung off pointer speed. Semi-implicit Euler; dt is
-      // clamped to 0.1 above, so omega*dt stays well inside stability. The
-      // snap-to-zero matters on its own: without it the spring asymptotes and
-      // the rest frame never becomes byte-identical again.
-      this.pushVel += (PUSH.K * (this.moveIntensity - this.push) - PUSH.C * this.pushVel) * dt;
-      this.push += this.pushVel * dt;
-      if (Math.abs(this.push) < 1e-3 && Math.abs(this.pushVel) < 1e-3) {
-        this.push = 0;
-        this.pushVel = 0;
+      // The hand's lean: the bloom tilts away from a pointer near it and
+      // springs back. The target ramps through zero AT the anchor -- without
+      // that, crossing the bloom's centre flips the direction at full
+      // amplitude and the flower jitters -- and fades to nothing by LEAN.FAR,
+      // so a pointer parked over the sheet leaves it alone. Semi-implicit
+      // Euler; dt is clamped to 0.1 above, well inside stability. The
+      // snap-to-zero matters: without it the spring asymptotes and the rest
+      // frame never becomes byte-identical again.
+      const anchor = this.threeManager.getRoseAnchorNdc();
+      const aspect = window.innerWidth / window.innerHeight;
+      const dx = (this.mousePos.x - anchor.x) * aspect;
+      const dy = this.mousePos.y - anchor.y;
+      const dist = Math.hypot(dx, dy);
+      let targetX = 0;
+      let targetY = 0;
+      if (this.isMouseActive && dist > 1e-4) {
+        const t = Math.min(Math.max((dist - LEAN.NEAR) / (LEAN.FAR - LEAN.NEAR), 0), 1);
+        const falloff = 1 - t * t * (3 - 2 * t); // smoothstep NEAR..FAR, inverted
+        const amp = LEAN.MAX * falloff * Math.min(dist / LEAN.NEAR, 1);
+        // Away: pointer above the bloom tips the face down (+x), pointer to
+        // the right turns it left (-y). Rotations about the view-plane axes.
+        targetX = (amp * dy) / dist;
+        targetY = (-amp * dx) / dist;
       }
-      this.threeManager.updatePush(this.mousePos.x, this.mousePos.y, this.push);
+      this.leanVelX += (LEAN.K * (targetX - this.leanX) - LEAN.C * this.leanVelX) * dt;
+      this.leanX += this.leanVelX * dt;
+      this.leanVelY += (LEAN.K * (targetY - this.leanY) - LEAN.C * this.leanVelY) * dt;
+      this.leanY += this.leanVelY * dt;
+      if (
+        Math.abs(this.leanX) < 1e-3 &&
+        Math.abs(this.leanVelX) < 1e-3 &&
+        Math.abs(this.leanY) < 1e-3 &&
+        Math.abs(this.leanVelY) < 1e-3 &&
+        targetX === 0 &&
+        targetY === 0
+      ) {
+        this.leanX = 0;
+        this.leanVelX = 0;
+        this.leanY = 0;
+        this.leanVelY = 0;
+      }
+      this.threeManager.setLean(this.leanX, this.leanY);
     }
 
     this.threeManager.updateTime((now - this.startTime) / 1000);

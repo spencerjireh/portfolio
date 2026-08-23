@@ -115,16 +115,16 @@ export const SCROLL = {
  * distance from the reader. The camera translates a few hundredths of a
  * world unit with the pointer (and lifts slightly with scroll). The bloom
  * itself recovers ROSE_FOLLOW of that travel (applyRoseOffset in
- * three-manager.ts), so it sits nearly still while the fallen petals -- at
- * real scene depths, not counter-shifted -- carry the parallax. Quieting the
+ * three-manager.ts), so it sits nearly still while the branch -- at a real
+ * scene depth, not counter-shifted -- carries the parallax. Quieting the
  * bloom by shrinking camera travel instead would kill the layering: the
- * petal-to-petal differential has to clear a 2px dither cell or the whole
+ * bloom-to-branch differential has to clear a 2px dither cell or the whole
  * effect quantizes to stillness.
  *
- * The budget: the bloom's residual (1 - ROSE_FOLLOW) x (Y + SCROLL_Y) plus
- * the breeze and the hand's push beyond HULL_PAD must stay inside the fit
- * solve's FILL slack (~0.057 world at the binding wall). Currently ~0.049
- * worst-case. Raise any of these and something else has to come down.
+ * The budget: the bloom's residual (1 - ROSE_FOLLOW) x (Y + SCROLL_Y) is the
+ * only tenant of the fit solve's FILL slack (~0.057 world at the binding
+ * wall) -- the lean is budgeted INSIDE the solve's pose sweep instead, and
+ * the breeze inside HULL_PAD. Keep it that way.
  */
 export const PARALLAX = {
   /** World units of camera travel at full pointer deflection. */
@@ -138,52 +138,52 @@ export const PARALLAX = {
 } as const;
 
 /**
- * The hand: moving the pointer across the bloom shoves the petals aside, and
- * they spring back. The shove is a radial displacement in the rose vertex
- * shader (shaders/rose.ts), anchored like the gust -- rim^2 weighting, so the
- * base holds and the margin gives. The spring is deliberately underdamped
- * (zeta ~0.47): the overshoot and settle are what read as physical.
+ * The hand: the bloom leans AWAY from the pointer as one rigid object and
+ * springs back. Whole-object rotation, not a vertex field -- the dither
+ * quantizes small incoherent motion into churning dots, and only a large
+ * coherent silhouette change reads through it. The spring is mildly
+ * underdamped (zeta ~0.64) so the settle carries a hint of overshoot.
  *
- * AMP is a model unit -- the bake normalizes the bloom's radius to exactly 1.
- * It is capped at 0.04 with the uniform clamped to [MIN, MAX] because the
- * spring's internal overshoot (~1.18) would otherwise spend more of the fit
- * slack than the PARALLAX budget above leaves it.
+ * MAX is budgeted INSIDE the fit solve: applyFit's worst-case pose sweep
+ * grows by it, so the bloom sizes itself such that a full lean can never
+ * reach a wall. The dial for a smaller fit cost is MAX -- never HULL_PAD.
+ *
+ * NEAR/FAR are in viewport-height units of pointer distance from the bloom's
+ * anchor: full effect inside NEAR (ramping through zero AT the anchor, or
+ * the direction flip there would jitter), fading to nothing by FAR so a
+ * pointer parked over the sheet leaves the flower alone.
  */
-export const PUSH = {
-  /** Falloff radius of the shove, model units. Widening this recruits more
-   *  of the bloom without raising peak displacement -- it is not budget. */
-  RADIUS: 0.8,
-  /** Rim travel at full push, model units. */
-  AMP: 0.04,
+export const LEAN = {
+  /** Whole-bloom tilt at full proximity, radians. */
+  MAX: 0.07,
   /** Spring stiffness (1/s^2) and damping (1/s). */
-  K: 40,
-  C: 6,
-  /** Uniform clamp: MIN < 0 keeps the elastic recoil visible. */
-  MIN: -0.2,
-  MAX: 1.0,
+  K: 30,
+  C: 7,
+  NEAR: 0.12,
+  FAR: 0.45,
 } as const;
 
 /**
- * Fallen petals on the table. Extracted at load from the bloom's own outer
- * islands (rose-scatter.ts) and laid at real scene depths, so the camera
- * parallax layers them against the nearly-still bloom. Positions are
- * authored in screen space (bottom-left-origin NDC, like the mouse tracking)
- * and resolved against the frustum at each petal's depth in layoutScatter --
- * aspect-robust, and clear of the sheet's edge (x >= ~0.545), the plate
- * caption (bottom-left of the void) and the chat tab (bottom-right corner).
+ * The branch: one large leafed cane (assets/branch.glb, grown by
+ * scripts/scaffold/make_branch_blend.py and baked like the bloom), hung
+ * behind the bloom at a real scene depth so the camera parallax layers it
+ * against the nearly-still flower. Frame-anchored: it enters from the
+ * top-right corner and exits the frame, which is what makes it read as a
+ * branch of a larger plant rather than a floating fragment.
  */
-export const SCATTER = {
-  /** Breeze on the litter: a paper twitch, not the bloom's 0.03 flutter. */
-  WIND_AMP: 0.01,
-  PETALS: [
-    // near, lower-right -- balances the caption in the opposite corner and
-    // stays above the chat tab
-    { ndcX: 0.93, ndcY: 0.28, z: 2.1, scale: 0.3, rot: [1.05, 0.35, 3.6] },
-    // mid, upper-right
-    { ndcX: 0.95, ndcY: 0.7, z: 1.2, scale: 0.34, rot: [1.15, -0.2, 2.6] },
-    // far, upper-left of the void
-    { ndcX: 0.585, ndcY: 0.84, z: -1.8, scale: 0.45, rot: [1.5, 0.4, 4.2] },
-  ],
+export const BRANCH = {
+  /** Scene depth. Behind the bloom; camera sits at z=6, far plane at 9. */
+  Z: -1.6,
+  /** Anchor of the branch group, bottom-left-origin NDC at depth Z. */
+  NDC_X: 0.86,
+  NDC_Y: 0.88,
+  /** World scale. Constant, NOT the fit scale: the branch is anchored to the
+   *  frame, and frame height in world units never changes. */
+  SCALE: 1.1,
+  /** Group tumble [x, y, z] radians; the blend is authored flat. */
+  ROT: [0.2, -0.12, -0.35],
+  /** Leaf flutter: above the old litter's 0.01, under the bloom's 0.03. */
+  WIND_AMP: 0.012,
 } as const;
 
 /**

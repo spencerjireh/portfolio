@@ -10,19 +10,8 @@
  */
 
 import * as THREE from 'three';
-import { loadRoseAsset, type RoseAsset } from './rose-mesh';
-import {
-  FALLBACK_SPEC,
-  gustEnvelope,
-  PARALLAX,
-  POSE,
-  PRECESS,
-  PUSH,
-  type RoseSpec,
-  SCATTER,
-  WIND,
-} from './rose-params';
-import { extractFallenPetals } from './rose-scatter';
+import { loadBranchAsset, loadRoseAsset, type RoseAsset } from './rose-mesh';
+import { BRANCH, FALLBACK_SPEC, gustEnvelope, LEAN, PARALLAX, POSE, PRECESS, type RoseSpec, WIND } from './rose-params';
 import { displacementShader } from './shaders/displacement';
 import { createBayerTexture, createNeutralDisplacementTexture, ditherShader } from './shaders/dither';
 import { roseShader } from './shaders/rose';
@@ -120,11 +109,18 @@ export class ThreeManager {
     [0, 0],
   ];
 
-  // Fallen petals on the table (desktop only). Public because rose-probe hides
-  // them during a measure -- they would otherwise pollute the bloom's stats.
-  scatterMeshes: THREE.Mesh[] = [];
-  private scatterMaterial: THREE.ShaderMaterial | null = null;
-  /** The solved fit scale, kept so layoutScatter can size the litter with the bloom. */
+  // The branch (desktop only): one leafed cane at depth, in its own group so
+  // it never inherits the bloom's spin or fit scale. branchMesh is public
+  // because rose-probe hides it during a measure -- it writes alpha=1 and
+  // would pollute the bloom's stats.
+  branchMesh: THREE.Mesh | null = null;
+  private branchGroup: THREE.Group | null = null;
+  private branchMaterial: THREE.ShaderMaterial | null = null;
+  private branchLUT: THREE.DataTexture | null = null;
+  /** Resolves when the branch is attached, or immediately on mobile; its own
+   *  catch, so a missing branch never blocks the bloom. */
+  readonly branchReady: Promise<void>;
+  /** The solved fit scale, kept for the DEV fit report. */
   private fitScaleApplied = PRELOAD_SCALE;
 
   // The fit's solved anchor and the current parallax offset. applyRoseOffset
@@ -135,8 +131,11 @@ export class ThreeManager {
   private parX = 0;
   private parY = 0;
 
-  // Scratch for updatePush (avoids a per-frame allocation)
-  private pushPoint = new THREE.Vector3();
+  // The hand's lean, added into setPrecession's rotation writes (which stays
+  // the one writer of roseGroup.rotation.x/y). Zero on mobile and under
+  // reduced motion, where nothing ever calls setLean.
+  private leanX = 0;
+  private leanY = 0;
 
   // Dither pass
   ditherScene: THREE.Scene;
@@ -232,10 +231,6 @@ export class ThreeManager {
     // luma negative -- the whole bloom renders black, with nothing to suggest
     // the camera was the cause.
     this.roseMaterial.uniforms.u_depthRef.value = -this.roseCamera.position.z;
-    // PUSH owns the hand's numbers; the shader defaults only keep an
-    // undriven material inert.
-    this.roseMaterial.uniforms.u_pushRadius.value = PUSH.RADIUS;
-    this.roseMaterial.uniforms.u_pushAmp.value = PUSH.AMP;
     this.roseGroup = new THREE.Group();
     // ZYX so the Z roll applies after the X pitch -- a roll about the view
     // axis (silhouette attitude), not a spin offset about the disc normal
@@ -247,6 +242,18 @@ export class ThreeManager {
     this.roseScene.add(this.roseGroup);
 
     this.roseReady = loadRoseAsset().then((asset) => this.attachRose(asset));
+
+    // The branch is scenery, not subject: it loads beside the bloom with its
+    // own catch, so a missing or broken branch.glb costs the table its cane
+    // and nothing else. Skipped outright on mobile -- it exists to give the
+    // parallax its layers, and there is no parallax (or void) down there.
+    this.branchReady = this.isMobile
+      ? Promise.resolve()
+      : loadBranchAsset()
+          .then((asset) => this.attachBranch(asset))
+          .catch((error) => {
+            console.warn('[rose] branch failed to load; the table stays bare', error);
+          });
 
     // --- Dither pass ---
     this.ditherScene = new THREE.Scene();
@@ -417,56 +424,55 @@ export class ThreeManager {
     // fully open for one frame before the controller takes over.
     this.setBloomProgress(0);
 
-    // Fallen petals, extracted from the bloom's own outer islands. Desktop
-    // only: they exist to give the parallax its layers, and there is no
-    // parallax (and no void to litter) on mobile.
-    if (!this.isMobile) this.buildScatter(asset);
-
     // The fit solve needs the real extents, which only exist now.
     this.applyFit();
     if (this.hasRenderedFirstFrame) this.render();
   }
 
   /**
-   * One cloned material for all the litter, diverging from the bloom's only
-   * where a lone petal differs from a petal in a bloom: no depth lift (there
-   * is no stack to separate), openRamp collapsed (recentred geometry no longer
-   * measures distance from the bloom axis), a paper-twitch breeze instead of
-   * the full flutter, and no push -- the hand moves the bloom, not the litter.
-   * Same plate LUT: they are petals of THIS rose and print in its inks.
+   * Hang the cane. Same shader family as the bloom, diverging only where a
+   * branch differs from a flower: depth tone OFF (u_depthLift is referenced
+   * to the bloom's plane -- at branch depth it would drive every fragment to
+   * void), openRamp collapsed (axisR means nothing to a cane), no wedge, no
+   * furl (u_bloom pinned open), and a leaf-weight breeze. Its own plate LUT,
+   * because it is its own bake.
    */
-  private buildScatter(asset: RoseAsset): void {
-    const geometries = extractFallenPetals(asset.geometry, asset.plates, SCATTER.PETALS.length);
-    if (geometries.length === 0) return;
+  private attachBranch(asset: RoseAsset): void {
+    this.branchLUT = asset.plateLUT;
 
-    this.scatterMaterial = new THREE.ShaderMaterial({
+    this.branchMaterial = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(roseShader.uniforms),
       vertexShader: roseShader.vertexShader,
       fragmentShader: roseShader.fragmentShader,
       side: THREE.DoubleSide,
     });
-    const u = this.scatterMaterial.uniforms;
+    const u = this.branchMaterial.uniforms;
     u.u_plateLUT.value = asset.plateLUT;
     u.u_depthRef.value = -this.roseCamera.position.z;
     u.u_bloom.value = 1;
-    u.u_windAmp.value = SCATTER.WIND_AMP;
+    u.u_windAmp.value = BRANCH.WIND_AMP;
     u.u_depthLift.value = 0;
     u.u_openR0.value = 0;
     u.u_openR1.value = 0.001;
-    // No crimson wedge either: the wedge paints the petal's buried base, and
-    // on a petal lying face-up that base is in full view -- it printed as a
-    // solid crimson shard, the largest flat ink on the table.
     u.u_wedgeStrength.value = 0;
 
-    for (const geometry of geometries) {
-      const mesh = new THREE.Mesh(geometry, this.scatterMaterial);
-      // The breeze pushes vertices outside any precomputed bounds, same as
-      // the bloom -- culling is pure risk.
-      mesh.frustumCulled = false;
-      mesh.visible = false; // layoutScatter decides
-      this.roseScene.add(mesh);
-      this.scatterMeshes.push(mesh);
-    }
+    const mesh = new THREE.Mesh(asset.geometry, this.branchMaterial);
+    mesh.rotation.x = GLTF_Y_UP_TO_Z_UP;
+    // The breeze pushes vertices outside any precomputed bounds -- culling
+    // is pure risk, same as the bloom.
+    mesh.frustumCulled = false;
+    this.branchMesh = mesh;
+
+    const group = new THREE.Group();
+    group.rotation.set(BRANCH.ROT[0], BRANCH.ROT[1], BRANCH.ROT[2]);
+    group.add(mesh);
+    // Directly in the scene: the cane must not inherit the bloom's spin,
+    // precession or fit scale.
+    this.roseScene.add(group);
+    this.branchGroup = group;
+
+    this.layoutBranch(this.canvas.clientWidth < NARROW_BREAKPOINT);
+    if (this.hasRenderedFirstFrame) this.render();
   }
 
   getRoseSpec(): RoseSpec {
@@ -542,8 +548,8 @@ export class ThreeManager {
     // camera shaking rather than the flower being pushed.
     const nod = gustEnvelope(elapsedS - WIND.NOD_LAG_S) * WIND.NOD;
 
-    this.roseGroup.rotation.x = POSE.TILT_X + PRECESS.AMPLITUDE * Math.sin(phase) + nod;
-    this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase) + nod * 0.6;
+    this.roseGroup.rotation.x = POSE.TILT_X + PRECESS.AMPLITUDE * Math.sin(phase) + nod + this.leanX;
+    this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase) + nod * 0.6 + this.leanY;
   }
 
   /**
@@ -565,8 +571,8 @@ export class ThreeManager {
   /**
    * The one place roseGroup.position.x/y is written: the fit's anchor plus
    * the bloom's ROSE_FOLLOW recovery of the camera shift. The bloom sits
-   * nearly still under parallax while the fallen petals -- at real depths,
-   * not counter-shifted -- carry the layering. A resize mid-parallax composes
+   * nearly still under parallax while the branch -- at a real depth, not
+   * counter-shifted -- carries the layering. A resize mid-parallax composes
    * anchor and offset atomically instead of fighting over the position.
    */
   private applyRoseOffset(): void {
@@ -575,29 +581,24 @@ export class ThreeManager {
   }
 
   /**
-   * The hand's push: nx/ny are viewport fractions (bottom-left origin, like
-   * the mouse tracking), push the spring value from scene-controller. The
-   * pointer is dropped onto the z=0 bloom plane in world space -- the camera
-   * translates but never rotates, so the frustum there is centred on camera
-   * x/y -- then carried into MODEL space, which inverts the fit scale and this
-   * frame's spin/precession along the way.
+   * The hand's lean, in radians about x/y. Stored here and ADDED inside
+   * setPrecession's rotation writes, which stays the one writer of
+   * roseGroup.rotation -- so mobile and reduced motion, which never run
+   * either, are lean-free by construction. Amplitude is bounded by LEAN.MAX,
+   * which applyFit budgets into its worst-case pose sweep.
    */
-  updatePush(nx: number, ny: number, push: number): void {
-    if (this.isMobile || !this.roseMesh) return;
+  setLean(lx: number, ly: number): void {
+    this.leanX = lx;
+    this.leanY = ly;
+  }
+
+  /**
+   * The bloom's anchor in viewport fractions (bottom-left origin, like the
+   * mouse tracking) -- what the lean measures pointer distance against.
+   */
+  getRoseAnchorNdc(): { x: number; y: number } {
     const { halfW, halfH } = this.getViewHalfExtents();
-    this.pushPoint.set(
-      this.roseCamera.position.x + (nx - 0.5) * 2 * halfW,
-      this.roseCamera.position.y + (ny - 0.5) * 2 * halfH,
-      0,
-    );
-    // matrixWorld is otherwise one frame stale (the renderer updates it during
-    // render), and the spin/precession for THIS frame have already been set.
-    this.roseMesh.updateWorldMatrix(true, false);
-    this.roseMesh.worldToLocal(this.pushPoint);
-    (this.roseMaterial.uniforms.u_pushPoint.value as THREE.Vector3).copy(this.pushPoint);
-    // The clamp is part of the slack budget (see PUSH in rose-params.ts): the
-    // spring's internal overshoot stays internal.
-    this.roseMaterial.uniforms.u_push.value = Math.max(PUSH.MIN, Math.min(PUSH.MAX, push));
+    return { x: (this.fitX / halfW + 1) / 2, y: (this.fitY / halfH + 1) / 2 };
   }
 
   /**
@@ -614,10 +615,10 @@ export class ThreeManager {
     if (this.isMobile) return;
     this.roseMaterial.uniforms.u_time.value = time;
     this.roseMaterial.uniforms.u_windGust.value = gustEnvelope(time);
-    // The litter breathes the same air, at its own (smaller) amplitude.
-    if (this.scatterMaterial) {
-      this.scatterMaterial.uniforms.u_time.value = time;
-      this.scatterMaterial.uniforms.u_windGust.value = this.roseMaterial.uniforms.u_windGust.value;
+    // The branch breathes the same air, at its own (leafier) amplitude.
+    if (this.branchMaterial) {
+      this.branchMaterial.uniforms.u_time.value = time;
+      this.branchMaterial.uniforms.u_windGust.value = this.roseMaterial.uniforms.u_windGust.value;
     }
   }
 
@@ -704,8 +705,10 @@ export class ThreeManager {
     // Worst-case poses. Precession walks rotation.x and .y around a circle of
     // radius AMPLITUDE together, so the four corners of the enclosing square
     // contain every pose it reaches; the gust nod stacks on top of both.
-    const swingX = PRECESS.AMPLITUDE + WIND.NOD;
-    const swingY = PRECESS.AMPLITUDE + WIND.NOD * 0.6;
+    // LEAN.MAX rides in the sweep so a full lean can never reach a wall --
+    // the lean is budgeted in the solve, not leaked into HULL_PAD or slack.
+    const swingX = PRECESS.AMPLITUDE + WIND.NOD + LEAN.MAX;
+    const swingY = PRECESS.AMPLITUDE + WIND.NOD * 0.6 + LEAN.MAX;
     const poses: THREE.Matrix4[] = [];
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
@@ -756,7 +759,7 @@ export class ThreeManager {
     if (!Number.isFinite(scale) || scale <= 0) return;
     this.fitScaleApplied = scale * (narrow ? FILL_NARROW : FILL);
     this.roseGroup.scale.setScalar(this.fitScaleApplied);
-    this.layoutScatter(narrow);
+    this.layoutBranch(narrow);
 
     // Which wall and which hull point decided the size. The first thing to read
     // when the bloom is clipped or unexpectedly small.
@@ -766,30 +769,27 @@ export class ThreeManager {
   }
 
   /**
-   * Place the fallen petals. Positions are authored in screen space (SCATTER
-   * in rose-params.ts) and resolved against the frustum at each petal's own
-   * depth, so the layout survives any aspect; scale rides the solved fit so
-   * the litter reads as petals of THIS bloom at every viewport. Narrow
-   * viewports hide them -- the bloom centres and there is no void to litter.
+   * Hang the cane in the top-right of the void. The anchor is authored in
+   * screen space (BRANCH in rose-params.ts) and resolved against the frustum
+   * at the branch's own depth, so it stays pinned to the corner at any
+   * aspect. Scale is a constant world value, NOT the fit scale -- the branch
+   * belongs to the frame, and frame height in world units never changes.
+   * Narrow viewports hide it: the bloom centres and there is no void.
    */
-  private layoutScatter(narrow: boolean): void {
-    if (this.scatterMeshes.length === 0) return;
+  private layoutBranch(narrow: boolean): void {
+    const group = this.branchGroup;
+    if (!group) return;
+    if (narrow) {
+      group.visible = false;
+      return;
+    }
     const { halfW, halfH } = this.getViewHalfExtents();
     const camZ = this.roseCamera.position.z;
-    for (let i = 0; i < this.scatterMeshes.length; i++) {
-      const mesh = this.scatterMeshes[i];
-      const entry = SCATTER.PETALS[i % SCATTER.PETALS.length];
-      if (narrow) {
-        mesh.visible = false;
-        continue;
-      }
-      // The frustum at depth z is the z=0 extents shrunk by (camZ - z)/camZ.
-      const d = (camZ - entry.z) / camZ;
-      mesh.position.set((entry.ndcX * 2 - 1) * halfW * d, (entry.ndcY * 2 - 1) * halfH * d, entry.z);
-      mesh.rotation.set(entry.rot[0], entry.rot[1], entry.rot[2]);
-      mesh.scale.setScalar(entry.scale * this.fitScaleApplied);
-      mesh.visible = true;
-    }
+    // The frustum at depth z is the z=0 extents shrunk by (camZ - z)/camZ.
+    const d = (camZ - BRANCH.Z) / camZ;
+    group.position.set((BRANCH.NDC_X * 2 - 1) * halfW * d, (BRANCH.NDC_Y * 2 - 1) * halfH * d, BRANCH.Z);
+    group.scale.setScalar(BRANCH.SCALE);
+    group.visible = true;
   }
 
   /**
@@ -847,8 +847,9 @@ export class ThreeManager {
   dispose(): void {
     this.roseMesh?.geometry.dispose();
     this.roseMaterial.dispose();
-    for (const mesh of this.scatterMeshes) mesh.geometry.dispose();
-    this.scatterMaterial?.dispose();
+    this.branchMesh?.geometry.dispose();
+    this.branchMaterial?.dispose();
+    this.branchLUT?.dispose();
     this.plateLUT?.dispose();
     this.ditherMesh.geometry.dispose();
     this.ditherMaterial.dispose();
