@@ -1,13 +1,17 @@
 /**
- * Rose bake: rose.blend -> assets/rose.glb
+ * Print bake: a .blend -> a baked .glb, per target.
  *
- *   npm run bake
+ *   npm run bake                              # rose.blend   -> assets/rose.glb
+ *   npm run bake:branch                       # branch.blend -> assets/branch.glb
+ *   npm run bake:branch -- --no-ao            # extra flags pass through to bake_mesh.py
  *   BLENDER=/path/to/Blender npm run bake     # explicit binary
  *   BAKE_BPY=1 npm run bake                   # no Blender.app; uses the bpy wheel via uv
  *
  * Two halves: scripts/bake_mesh.py does the mesh work inside Blender and writes
  * a dumb intermediate, then scripts/lib/rose-glb.mjs packages it as glTF. This
- * file only orchestrates.
+ * file only orchestrates. Both targets share the same contract; the branch
+ * waives the spin-axis centroid check (it has no spin axis) and carries an
+ * identity Furled key rather than a bud pose.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -18,10 +22,40 @@ import { fileURLToPath } from 'node:url';
 import { printReport, writeRoseGlb } from './lib/rose-glb.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BLEND = resolve(ROOT, 'rose.blend');
-const OUT = resolve(ROOT, 'assets/rose.glb');
+
+const TARGETS = {
+  rose: {
+    blend: 'rose.blend',
+    out: 'assets/rose.glb',
+    scaffold: 'scripts/scaffold/make_rose_blend.py',
+    flags: [],
+    plate: 'PL. I',
+    caption: 'Rosa × odorata',
+  },
+  branch: {
+    blend: 'branch.blend',
+    out: 'assets/branch.glb',
+    scaffold: 'scripts/scaffold/make_branch_blend.py',
+    flags: ['--skip-centroid'],
+    plate: 'PL. II',
+    caption: 'Ramus cum foliis',
+  },
+};
+
+const targetName = process.argv[2] ?? 'rose';
+const TARGET = TARGETS[targetName];
+if (!TARGET) {
+  console.error(`\n  unknown bake target "${targetName}" -- one of: ${Object.keys(TARGETS).join(', ')}\n`);
+  process.exit(1);
+}
+/** Extra args after the target pass straight through to bake_mesh.py (e.g. --no-ao). */
+const EXTRA_FLAGS = process.argv.slice(3);
+
+const BLEND = resolve(ROOT, TARGET.blend);
+const OUT = resolve(ROOT, TARGET.out);
 const BAKE_DIR = resolve(ROOT, '.bake');
 const PY = resolve(ROOT, 'scripts/bake_mesh.py');
+const PY_FLAGS = [...TARGET.flags, ...EXTRA_FLAGS];
 
 // The .blend is saved by this version. Blender does not reliably open files
 // from a newer release, and when it half-succeeds it does so silently.
@@ -76,7 +110,20 @@ function runBlenderMesh() {
     console.log(`  running bake_mesh.py under the bpy ${BPY_VERSION} wheel (uv)`);
     return spawnSync(
       'uv',
-      ['run', '--python', BPY_PYTHON, '--with', `bpy==${BPY_VERSION}`, PY, '--', '--blend', BLEND, '--out', BAKE_DIR],
+      [
+        'run',
+        '--python',
+        BPY_PYTHON,
+        '--with',
+        `bpy==${BPY_VERSION}`,
+        PY,
+        '--',
+        '--blend',
+        BLEND,
+        '--out',
+        BAKE_DIR,
+        ...PY_FLAGS,
+      ],
       { stdio: 'inherit', cwd: ROOT },
     );
   }
@@ -95,7 +142,7 @@ function runBlenderMesh() {
 
   // --factory-startup so the bake ignores addons and preferences entirely.
   // Without it the result depends on whoever's machine it ran on.
-  return spawnSync(binary, ['-b', BLEND, '--factory-startup', '-P', PY, '--', '--out', BAKE_DIR], {
+  return spawnSync(binary, ['-b', BLEND, '--factory-startup', '-P', PY, '--', '--out', BAKE_DIR, ...PY_FLAGS], {
     stdio: 'inherit',
     cwd: ROOT,
   });
@@ -103,11 +150,11 @@ function runBlenderMesh() {
 
 if (!existsSync(BLEND) && !process.env.BAKE_BPY) {
   die(
-    `rose.blend not found at ${BLEND}.\n\n` +
-      '  It is the hand-sculpted source of truth and should be in git. Restore it:\n\n' +
-      '    git checkout rose.blend\n\n' +
-      '  Only if no sculpt has ever existed, emit a fresh starting cage:\n\n' +
-      '    blender -b --factory-startup -P scripts/scaffold/make_rose_blend.py -- --out rose.blend',
+    `${TARGET.blend} not found at ${BLEND}.\n\n` +
+      '  It should be in git. Restore it:\n\n' +
+      `    git checkout ${TARGET.blend}\n\n` +
+      '  Or regenerate it from its scaffold (the source of truth):\n\n' +
+      `    blender -b --factory-startup -P ${TARGET.scaffold} -- --out ${TARGET.blend} --force`,
   );
 }
 
@@ -135,11 +182,11 @@ const report = await writeRoseGlb({
     plates: manifest.plates,
     heart: manifest.heart,
     islands: manifest.islands,
-    plate: process.env.ROSE_PLATE ?? 'PL. I',
-    caption: process.env.ROSE_CAPTION ?? 'Rosa × odorata',
-    source: `rose.blend via Blender ${manifest.blenderVersion}`,
+    plate: process.env.ROSE_PLATE ?? TARGET.plate,
+    caption: process.env.ROSE_CAPTION ?? TARGET.caption,
+    source: `${TARGET.blend} via Blender ${manifest.blenderVersion}`,
   },
   outPath: OUT,
 });
 
-printReport(report, 'rose.blend -> assets/rose.glb');
+printReport(report, `${TARGET.blend} -> ${TARGET.out}`);

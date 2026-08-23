@@ -71,6 +71,8 @@ def parse_args():
         "ao_samples": rose_mesh.AO_SAMPLES,
         "ao_dist": rose_mesh.AO_DIST,
         "ao_bits": 6,
+        # A branch has no spin axis to be centred on; its bake waives the check.
+        "skip_centroid": False,
     }
     for i, a in enumerate(args):
         nxt = args[i + 1] if i + 1 < len(args) else None
@@ -80,6 +82,8 @@ def parse_args():
             opts["blend"] = nxt
         elif a == "--no-ao":
             opts["ao"] = False
+        elif a == "--skip-centroid":
+            opts["skip_centroid"] = True
         elif a == "--ao-samples" and nxt:
             opts["ao_samples"] = int(nxt)
         elif a == "--ao-dist" and nxt:
@@ -370,12 +374,13 @@ def main():
     extent = float(radial.max())
     if extent <= 0:
         fail("the mesh has no radial extent -- is it a single point?")
-    offset = float(np.linalg.norm(gl_open[:, [0, 2]].mean(axis=0)))
-    if offset > CENTROID_TOLERANCE * extent:
-        fail(
-            f"the mesh centroid sits {offset / extent:.1%} of the radius off the spin axis "
-            f"(limit {CENTROID_TOLERANCE:.0%}). Move the object origin to the bloom's centre."
-        )
+    if not opts["skip_centroid"]:
+        offset = float(np.linalg.norm(gl_open[:, [0, 2]].mean(axis=0)))
+        if offset > CENTROID_TOLERANCE * extent:
+            fail(
+                f"the mesh centroid sits {offset / extent:.1%} of the radius off the spin axis "
+                f"(limit {CENTROID_TOLERANCE:.0%}). Move the object origin to the bloom's centre."
+            )
 
     rose = np.zeros((nv, 4), dtype=np.uint8)
     rose[:, 0] = island.astype(np.uint8)
