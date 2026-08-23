@@ -40,6 +40,9 @@ export interface RoseAsset {
    * radialExtent x axialExtent is a cylinder whose corner no vertex occupies.
    */
   profile: number[][];
+  /** Per-island plate index, canonical order. The scatter extraction reads it
+   *  to skip sage (a sepal must not fall as a "petal"). */
+  plates: number[];
   spec: RoseSpec;
 }
 
@@ -221,6 +224,7 @@ export async function loadRoseAsset(): Promise<RoseAsset> {
     radialExtent: extras.radialExtent,
     axialExtent: extras.axialExtent,
     profile,
+    plates: extras.plates,
     spec: { plate: extras.plate, caption: extras.caption },
   };
 }

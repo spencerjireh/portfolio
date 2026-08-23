@@ -111,6 +111,82 @@ export const SCROLL = {
 } as const;
 
 /**
+ * Table depth: the sheet lies ON the table, so the two are not at the same
+ * distance from the reader. The camera translates a few hundredths of a
+ * world unit with the pointer (and lifts slightly with scroll). The bloom
+ * itself recovers ROSE_FOLLOW of that travel (applyRoseOffset in
+ * three-manager.ts), so it sits nearly still while the fallen petals -- at
+ * real scene depths, not counter-shifted -- carry the parallax. Quieting the
+ * bloom by shrinking camera travel instead would kill the layering: the
+ * petal-to-petal differential has to clear a 2px dither cell or the whole
+ * effect quantizes to stillness.
+ *
+ * The budget: the bloom's residual (1 - ROSE_FOLLOW) x (Y + SCROLL_Y) plus
+ * the breeze and the hand's push beyond HULL_PAD must stay inside the fit
+ * solve's FILL slack (~0.057 world at the binding wall). Currently ~0.049
+ * worst-case. Raise any of these and something else has to come down.
+ */
+export const PARALLAX = {
+  /** World units of camera travel at full pointer deflection. */
+  X: 0.018,
+  Y: 0.014,
+  /** World units of camera lift at one viewport of scroll. */
+  SCROLL_Y: 0.012,
+  SCROLL_TAU_S: 0.25,
+  /** Fraction of the camera shift the bloom follows (recovers). */
+  ROSE_FOLLOW: 0.75,
+} as const;
+
+/**
+ * The hand: moving the pointer across the bloom shoves the petals aside, and
+ * they spring back. The shove is a radial displacement in the rose vertex
+ * shader (shaders/rose.ts), anchored like the gust -- rim^2 weighting, so the
+ * base holds and the margin gives. The spring is deliberately underdamped
+ * (zeta ~0.47): the overshoot and settle are what read as physical.
+ *
+ * AMP is a model unit -- the bake normalizes the bloom's radius to exactly 1.
+ * It is capped at 0.04 with the uniform clamped to [MIN, MAX] because the
+ * spring's internal overshoot (~1.18) would otherwise spend more of the fit
+ * slack than the PARALLAX budget above leaves it.
+ */
+export const PUSH = {
+  /** Falloff radius of the shove, model units. Widening this recruits more
+   *  of the bloom without raising peak displacement -- it is not budget. */
+  RADIUS: 0.8,
+  /** Rim travel at full push, model units. */
+  AMP: 0.04,
+  /** Spring stiffness (1/s^2) and damping (1/s). */
+  K: 40,
+  C: 6,
+  /** Uniform clamp: MIN < 0 keeps the elastic recoil visible. */
+  MIN: -0.2,
+  MAX: 1.0,
+} as const;
+
+/**
+ * Fallen petals on the table. Extracted at load from the bloom's own outer
+ * islands (rose-scatter.ts) and laid at real scene depths, so the camera
+ * parallax layers them against the nearly-still bloom. Positions are
+ * authored in screen space (bottom-left-origin NDC, like the mouse tracking)
+ * and resolved against the frustum at each petal's depth in layoutScatter --
+ * aspect-robust, and clear of the sheet's edge (x >= ~0.545), the plate
+ * caption (bottom-left of the void) and the chat tab (bottom-right corner).
+ */
+export const SCATTER = {
+  /** Breeze on the litter: a paper twitch, not the bloom's 0.03 flutter. */
+  WIND_AMP: 0.01,
+  PETALS: [
+    // near, lower-right -- balances the caption in the opposite corner and
+    // stays above the chat tab
+    { ndcX: 0.93, ndcY: 0.28, z: 2.1, scale: 0.3, rot: [1.05, 0.35, 3.6] },
+    // mid, upper-right
+    { ndcX: 0.95, ndcY: 0.7, z: 1.2, scale: 0.34, rot: [1.15, -0.2, 2.6] },
+    // far, upper-left of the void
+    { ndcX: 0.585, ndcY: 0.84, z: -1.8, scale: 0.45, rot: [1.5, 0.4, 4.2] },
+  ],
+} as const;
+
+/**
  * Precession: the spin axis itself traces a slow cone, so the silhouette
  * actually changes over a revolution. A pure z-spin on a near-symmetric
  * bloom reads as static no matter how fast it turns.

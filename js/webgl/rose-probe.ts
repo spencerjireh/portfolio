@@ -65,6 +65,8 @@ function sparkline(counts: number[]): string {
   return counts.map((c) => BLOCKS[Math.min(BLOCKS.length - 1, Math.round((c / max) * (BLOCKS.length - 1)))]).join('');
 }
 
+// Deliberately does NOT search the scatter material: the probe is the bloom's
+// tuning instrument, and the litter borrows the bloom's uniforms anyway.
 function findUniform(tm: ThreeManager, name: string): THREE.IUniform | null {
   return tm.roseMaterial.uniforms[name] ?? tm.ditherMaterial.uniforms[name] ?? null;
 }
@@ -73,10 +75,17 @@ export function installRoseProbe(tm: ThreeManager): void {
   const read = (): { data: Uint8Array; width: number; height: number } | null => {
     const target = tm.sceneTarget;
     if (!target) return null;
+    // The fallen petals write alpha=1 like the bloom and would pollute every
+    // statistic (coverage, tone window, plate shares). Hide them for the
+    // measured frame, restore, and repaint so the canvas isn't left bare.
+    const shown = tm.scatterMeshes.filter((m) => m.visible);
+    for (const m of shown) m.visible = false;
     tm.render();
     const { width, height } = target;
     const data = new Uint8Array(width * height * 4);
     tm.renderer.readRenderTargetPixels(target, 0, 0, width, height, data);
+    for (const m of shown) m.visible = true;
+    if (shown.length > 0) tm.render();
     return { data, width, height };
   };
 

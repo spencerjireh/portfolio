@@ -28,7 +28,8 @@ export const ditherShader = {
     u_ink1: { value: new THREE.Vector3(...INK_MADDER) },
     u_ink2: { value: new THREE.Vector3(...INK_SAGE) },
     u_ink3: { value: new THREE.Vector3(...INK_CRIMSON) },
-    // Stretch: cursor shimmer via displacement buffer (no-op at strength 0)
+    // Stretch (dormant): displacement height deepens the print locally.
+    // A no-op while strength is 0 and the bound texture rests at height 0.
     tDisplacement: { value: null as THREE.Texture | null },
     u_shimmerStrength: { value: 0.0 },
     // Printed-index clearance: rose luma fades to void inside/near this UV
@@ -110,8 +111,12 @@ export const ditherShader = {
       // Each low-res texel maps to exactly one Bayer cell (Repeat wrapping tiles it)
       float threshold = texture2D(tBayer, (vUv * u_lowResolution) / 8.0).r;
 
-      // Cursor shimmer: displacement height perturbs the threshold locally
-      threshold += (texture2D(tDisplacement, vUv).r - 0.5) * u_shimmerStrength;
+      // Cursor-shimmer stretch (dormant): sim height is 0 at rest and [-1, 0]
+      // in a disturbance, so the term only DEEPENS existing print. The floor
+      // sits under the lowest Bayer threshold (0.5/64): a no-op on the
+      // undisturbed screen, and luma-0 texels -- bare table, the caption
+      // clearance -- can never fire no matter how deep it runs.
+      threshold = max(threshold + texture2D(tDisplacement, vUv).r * u_shimmerStrength, 0.004);
 
       float on = step(threshold, luma);
       gl_FragColor = vec4(mix(u_voidColor, ink, on), 1.0);
@@ -147,9 +152,10 @@ export function createBayerTexture(): THREE.DataTexture {
   return texture;
 }
 
-/** Neutral 50%-gray 1x1 texture so the shimmer term is a no-op when unbound. */
+/** Zero-height 1x1 texture, matching the sim's rest state, so the wake term
+ *  is a no-op wherever the sim never runs (mobile, reduced motion). */
 export function createNeutralDisplacementTexture(): THREE.DataTexture {
-  const data = new Uint8Array([128, 128, 128, 255]);
+  const data = new Uint8Array([0, 0, 0, 255]);
   const texture = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
   texture.needsUpdate = true;
   return texture;

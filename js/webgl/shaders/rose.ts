@@ -231,6 +231,14 @@ export const roseShader = {
     u_openR0: { value: 0.25 },
     u_openR1: { value: 0.7 },
 
+    // The hand's push (see PUSH in rose-params.ts, which owns the values;
+    // these defaults just keep an undriven material inert). The point is in
+    // MODEL space -- the far default parks it where the falloff is zero.
+    u_pushPoint: { value: new THREE.Vector3(0, 0, 1000) },
+    u_push: { value: 0.0 },
+    u_pushRadius: { value: 0.55 },
+    u_pushAmp: { value: 0.04 },
+
     u_debugChannel: { value: 0.0 },
   },
 
@@ -248,6 +256,10 @@ export const roseShader = {
     uniform float u_bloom;
     uniform float u_openR0;
     uniform float u_openR1;
+    uniform vec3 u_pushPoint;
+    uniform float u_push;
+    uniform float u_pushRadius;
+    uniform float u_pushAmp;
 
     varying vec3 vViewPos;
     varying highp float vPetal;
@@ -309,6 +321,15 @@ export const roseShader = {
       float ca = cos(ang);
       float sa = sin(ang);
       transformed.xz = mat2(ca, -sa, sa, ca) * transformed.xz;
+
+      // The hand: a radial shove away from the pointer's point on the bloom
+      // plane, spring-driven on the CPU (u_push, see scene-controller). Gated
+      // exactly like the gust, so the base holds and the margin gives; the
+      // epsilon keeps normalize() defined at the point itself.
+      vec3 away = transformed - u_pushPoint;
+      float pushW = exp(-dot(away, away) / (u_pushRadius * u_pushRadius))
+                  * openRamp * u_bloom * vRim * vRim;
+      transformed += normalize(away + vec3(0.0, 1e-4, 0.0)) * (u_pushAmp * u_push * pushW);
 
       vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
       vViewPos = mvPosition.xyz;

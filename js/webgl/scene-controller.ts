@@ -9,7 +9,7 @@
  * the rest of the page is unaffected.
  */
 
-import { type RoseSpec, SCROLL } from './rose-params';
+import { PARALLAX, PUSH, type RoseSpec, SCROLL } from './rose-params';
 import type { ThreeManager } from './three-manager';
 
 interface MousePos {
@@ -70,6 +70,16 @@ export class SceneController {
   private rotationBoost: number = 1;
   private lastScrollY: number = 0;
   private lastScrollTime: number = 0;
+
+  // Scroll term of the table-depth parallax, eased so a jump scroll does not
+  // snap the plate.
+  private parallaxScroll: number = 0;
+
+  // The hand: a spring on the cursor's push into the bloom. Underdamped on
+  // purpose -- the petals overshoot and settle, which is what reads as
+  // physical rather than animated.
+  private push: number = 0;
+  private pushVel: number = 0;
 
   // Mouse state (retained for the cursor-shimmer stretch)
   mousePos: MousePos;
@@ -341,6 +351,31 @@ export class SceneController {
 
     this.prevMousePos.x = this.mousePos.x;
     this.prevMousePos.y = this.mousePos.y;
+
+    // Table depth: the camera travels with the pointer, so the litter shifts
+    // against the fixed sheet (the bloom recovers most of it -- see
+    // applyRoseOffset). Desktop only -- the mobile loop renders on demand and
+    // a pose tied to the pointer would never let it sleep.
+    if (!this.threeManager.isMobile && !this.staticMode) {
+      const scrollTarget = Math.min(window.scrollY / window.innerHeight, 1) * PARALLAX.SCROLL_Y;
+      this.parallaxScroll += (scrollTarget - this.parallaxScroll) * (1 - Math.exp(-dt / PARALLAX.SCROLL_TAU_S));
+      this.threeManager.setParallax(
+        (this.mousePos.x - 0.5) * 2 * PARALLAX.X,
+        (this.mousePos.y - 0.5) * 2 * PARALLAX.Y + this.parallaxScroll,
+      );
+
+      // The hand's push, sprung off pointer speed. Semi-implicit Euler; dt is
+      // clamped to 0.1 above, so omega*dt stays well inside stability. The
+      // snap-to-zero matters on its own: without it the spring asymptotes and
+      // the rest frame never becomes byte-identical again.
+      this.pushVel += (PUSH.K * (this.moveIntensity - this.push) - PUSH.C * this.pushVel) * dt;
+      this.push += this.pushVel * dt;
+      if (Math.abs(this.push) < 1e-3 && Math.abs(this.pushVel) < 1e-3) {
+        this.push = 0;
+        this.pushVel = 0;
+      }
+      this.threeManager.updatePush(this.mousePos.x, this.mousePos.y, this.push);
+    }
 
     this.threeManager.updateTime((now - this.startTime) / 1000);
     this.threeManager.updateDisplacement(this.mousePos.x, this.mousePos.y, this.isMouseActive, this.moveIntensity);
