@@ -126,6 +126,39 @@
     transform: translateY(0);
   }
 
+  /* The slip is struck, not slid: at tablet width and up it arrives and
+     leaves through the same 8x8 screen as the records, riding the legend's
+     own keyframes (components.css; keyframe names are document-global and
+     both files share the layer). During a close, is-open stays on until
+     animationend so visibility holds through the erode. Below 640px the
+     full-sheet slide stays -- a modal sheet rises, like the second sheet. */
+  @media (min-width: 640px) {
+    .chat-panel,
+    .chat-panel.is-open {
+      transform: none;
+      transition: none;
+    }
+
+    .chat-panel.is-opening,
+    .chat-panel.is-closing {
+      mask-image: linear-gradient(rgb(0 0 0 / var(--dither-ink)), rgb(0 0 0 / var(--dither-ink))),
+        var(--bayer-screen);
+      mask-size: auto, 16px 16px;
+      mask-repeat: no-repeat, repeat;
+      mask-mode: alpha, luminance;
+      mask-composite: add, add;
+      opacity: var(--dither-fade);
+    }
+
+    .chat-panel.is-opening {
+      animation: legend-reform 210ms linear;
+    }
+
+    .chat-panel.is-closing {
+      animation: legend-erode 170ms linear forwards;
+    }
+  }
+
   /* Mobile: full-sheet overlay */
   @media (max-width: 639px) {
     .chat-panel {
@@ -215,6 +248,38 @@
   .chat-close-btn svg {
     width: 16px;
     height: 16px;
+  }
+
+  /* Micro-strike, matching the sheet's compact marks (components.css). The
+     solid rule above stays as the fallback where masks are unsupported. */
+  @supports (mask-composite: add) {
+    .chat-close-btn {
+      position: relative;
+      isolation: isolate;
+      transition:
+        --mark-ink 140ms linear,
+        color var(--transition-fast);
+    }
+
+    .chat-close-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: var(--ink);
+      opacity: calc(var(--mark-ink) * 3);
+      mask-image: linear-gradient(rgb(0 0 0 / var(--mark-ink)), rgb(0 0 0 / var(--mark-ink))),
+        var(--bayer-screen);
+      mask-size: auto, 16px 16px;
+      mask-repeat: no-repeat, repeat;
+      mask-mode: alpha, luminance;
+      mask-composite: add, add;
+    }
+
+    .chat-close-btn:hover {
+      background: none;
+      --mark-ink: 1;
+    }
   }
 
   /* ========================================

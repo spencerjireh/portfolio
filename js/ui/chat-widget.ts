@@ -225,6 +225,12 @@ export function initChatWidget(): () => void {
   function openPanel(): void {
     isOpen = true;
     panel.classList.add('is-open');
+    // Tablet and up, the slip arrives through the screen (chat.css). A close
+    // still eroding is simply re-formed from wherever it got to.
+    if (!isMobile()) {
+      panel.classList.remove('is-closing');
+      panel.classList.add('is-opening');
+    }
     panel.setAttribute('aria-hidden', 'false');
     fab.setAttribute('aria-label', 'Close chat');
 
@@ -272,7 +278,19 @@ export function initChatWidget(): () => void {
   function closePanel(): void {
     isOpen = false;
     panel.style.transform = '';
-    panel.classList.remove('is-open', 'is-dragging');
+    panel.classList.remove('is-dragging');
+    if (!isMobile() && panel.classList.contains('is-open')) {
+      // The erode needs is-open to hold visibility until animationend takes
+      // both classes off. If no animation resolved (masks or keyframes
+      // unavailable), finish immediately rather than strand the slip.
+      panel.classList.remove('is-opening');
+      panel.classList.add('is-closing');
+      if (getComputedStyle(panel).animationName === 'none') {
+        panel.classList.remove('is-closing', 'is-open');
+      }
+    } else {
+      panel.classList.remove('is-open', 'is-opening', 'is-closing');
+    }
     panel.setAttribute('aria-hidden', 'true');
     fab.setAttribute('aria-label', 'Open chat');
     fab.classList.remove('is-hidden');
@@ -460,7 +478,13 @@ export function initChatWidget(): () => void {
     if (wasMobile === nowMobile) return;
     wasMobile = nowMobile;
 
-    if (!isOpen) return;
+    // Crossing the breakpoint mid-strike would strand the classes: the media
+    // query drops the animation, so animationend never comes to clean up.
+    panel.classList.remove('is-opening', 'is-closing');
+    if (!isOpen) {
+      panel.classList.remove('is-open');
+      return;
+    }
 
     if (nowMobile) {
       fab.classList.add('is-hidden');
@@ -486,6 +510,20 @@ export function initChatWidget(): () => void {
   header.addEventListener('touchmove', onTouchMove, { passive: false, signal: ac.signal });
   header.addEventListener('touchend', onTouchEnd, { signal: ac.signal });
   window.addEventListener('resize', onWindowResize, { signal: ac.signal });
+  // The strike's bookkeeping: the erode holds is-open for visibility until it
+  // lands; the reform just takes its own class off.
+  panel.addEventListener(
+    'animationend',
+    (e: AnimationEvent) => {
+      if (e.target !== panel) return;
+      if (e.animationName === 'legend-erode' && panel.classList.contains('is-closing')) {
+        panel.classList.remove('is-closing', 'is-open');
+      } else if (e.animationName === 'legend-reform') {
+        panel.classList.remove('is-opening');
+      }
+    },
+    { signal: ac.signal },
+  );
 
   // ---- Dispose ----
 
