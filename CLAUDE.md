@@ -12,6 +12,7 @@ npm run preview        # Preview production build
 npm run typecheck      # tsc --noEmit
 npm run lint           # biome check js/ scripts/
 npm run bake           # Bake rose.blend -> assets/rose.glb (see docs/rose-spec.md)
+npm run bake:branch    # Bake branch.blend -> assets/branch.glb (same pipeline, centroid check waived)
 npm run package        # Build + create tar.gz archive for deployment
 ```
 
@@ -128,8 +129,7 @@ js/
     ├── three-manager.ts       # Renderer, dither pass, void-rect clearing, print density
     ├── scene-controller.ts    # Mouse tracking, idle, bloom reveal, plate density ease
     ├── plate-restrike.ts      # Takes the plate off the table when a record replaces it
-    ├── rose-mesh.ts           # GLB load + morph target
-    ├── rose-scatter.ts        # Fallen-petal extraction from the baked islands
+    ├── rose-mesh.ts           # Baked-asset loader: the bloom, and the branch beside it
     └── shaders/               # rose, dither, displacement
 
 css/
@@ -218,32 +218,41 @@ data URI), so they are kept in step by hand — `shaders/dither.ts` is the sourc
 
 ### The table's depth
 
-The table is not flat. Three fallen petals — extracted at load from the bloom's own outer
-islands (`rose-scatter.ts`; petals are connected components keyed by the `aRose.x` byte, and
-high ids are the guard petals a rose actually drops) — lie at real scene depths, and the
-pointer drives a pure camera translation (`setParallax`), so the litter layers against the
-sheet while the bloom, which recovers 75% of the camera shift (`PARALLAX.ROSE_FOLLOW`, applied
-by `applyRoseOffset`, the ONE writer of the group's x/y), sits nearly still. Quieting the bloom
-by shrinking camera travel instead would kill the layering: the petal-to-petal differential has
-to clear a 2px dither cell or it quantizes to stillness. The scatter shares the rose shader and
-plate LUT but diverges where a lone petal differs from one in a bloom: no depth lift, no crimson
-wedge (both printed as flat stains on a petal lying face-up), zeroed baked AO, collapsed
-openRamp (recentred geometry no longer measures distance from the bloom axis), and a
-paper-twitch breeze. `u_printDensity` screens the whole target, so the litter lifts off the
-table with the plate for free.
+The table is not flat. One leafed cane (`assets/branch.glb`) enters from the top-right corner
+and exits the frame, hung BEHIND the bloom at a real scene depth (`BRANCH.Z`), and the pointer
+drives a pure camera translation (`setParallax`) — so the branch carries the parallax while
+the bloom, which recovers 75% of the camera shift (`PARALLAX.ROSE_FOLLOW`, applied by
+`applyRoseOffset`, the ONE writer of the group's x/y), sits nearly still. Two things here are
+load-bearing and were learned the expensive way. Scale and frame-anchoring: a large element
+that exits the frame reads as a branch of a plant just out of view, where the small floating
+petal fragments this replaced read as debris. And quieting the bloom by counter-shift rather
+than by shrinking camera travel: the bloom-to-branch differential has to clear a 2px dither
+cell or the whole layering quantizes to stillness.
 
-The cursor moves the petals themselves: a spring-driven radial shove in the rose vertex shader
-(`u_pushPoint`/`u_push`), gated exactly like the gust — rim² weighting, so the base holds and
-the margin gives — with the pointer dropped onto the bloom plane and carried into model space
-per frame (`updatePush`). The spring (`PUSH` in rose-params.ts) is deliberately underdamped;
-the overshoot and elastic recoil are what read as physical. There is no ink wake — the hand
-moves the flower, not the print (the corrected dither threshold floor remains as a bug fix on
-the dormant cursor-shimmer stretch).
+The branch is its own bake (`npm run bake:branch`, grown by
+`scripts/scaffold/make_branch_blend.py` the way the bloom is grown by its scaffold): all
+sage, an IDENTITY Furled key so the budless asset satisfies the pipeline's morph contract
+unmodified, `--skip-centroid` because it has no spin axis, and a `Base` group painted on
+every attachment row — without it the bake's origin-proximity rim inference inverts the rim
+field on leaflets that point back toward the origin. At runtime it shares the rose shader
+family but never the bloom's transforms (own group, directly in the scene), with the
+divergences a branch needs: `u_depthLift` 0 (depth tone is referenced to the bloom's plane —
+at branch depth it drives every fragment to void), openRamp collapsed, no wedge, a leafier
+breeze. `u_printDensity` screens the whole target, so the branch lifts off the table with the
+plate for free. Desktop only; hidden below 1024px; its load failure is caught separately and
+can never cost the bloom.
 
-The amplitude bound: the breeze, the push (beyond `HULL_PAD`), and the parallax residual all
-spend the same FILL slack at the fit's binding wall (~0.049 of ~0.057 world worst-case). The
-dials are `PUSH.AMP` and the `PARALLAX` amplitudes — never `HULL_PAD`, and raising one means
-lowering another.
+The cursor moves the flower as one rigid object: the bloom LEANS away from a pointer near it
+and springs back (`LEAN` in rose-params.ts, springs in scene-controller, added into
+`setPrecession`'s writes — still the one writer of the group's rotation). Whole-object
+rotation, not a vertex field: a per-vertex push was built and rejected because the dither
+quantizes small incoherent motion into churning dots — only a large coherent silhouette
+change reads through the screen. The lean's target ramps through zero at the bloom's anchor
+(the direction flip there would otherwise jitter) and fades out by `LEAN.FAR`, so a pointer
+parked over the sheet leaves the flower alone. `LEAN.MAX` is budgeted INSIDE the fit solve's
+worst-case pose sweep; the FILL slack's only tenant is the parallax residual, and the breeze
+stays inside `HULL_PAD`. When something must shrink, the dial is `LEAN.MAX` or a `PARALLAX`
+amplitude — never `HULL_PAD`.
 
 ## Deployment
 

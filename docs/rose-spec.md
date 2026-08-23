@@ -254,6 +254,12 @@ Don't do these by hand:
 
 ## 5. Workflow
 
+> **A second asset rides this pipeline**: `branch.blend` (grown by
+> `scripts/scaffold/make_branch_blend.py`) bakes to `assets/branch.glb` via
+> `npm run bake:branch`. Same contract, two sanctioned waivers: the bake runs
+> with `--skip-centroid` (a branch has no spin axis), and its `Furled` key is
+> identity (no bud pose; the zero-delta morph satisfies every check).
+
 ### Set up once
 
 ```
