@@ -259,6 +259,7 @@ Don't do these by hand:
 > `npm run bake:branch`. Same contract, two sanctioned waivers: the bake runs
 > with `--skip-centroid` (a branch has no spin axis), and its `Furled` key is
 > identity (no bud pose; the zero-delta morph satisfies every check).
+> The runtime no longer loads it (struck 2026-08-25); the bake is kept for regrowing.
 
 ### Set up once
 

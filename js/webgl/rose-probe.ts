@@ -65,8 +65,6 @@ function sparkline(counts: number[]): string {
   return counts.map((c) => BLOCKS[Math.min(BLOCKS.length - 1, Math.round((c / max) * (BLOCKS.length - 1)))]).join('');
 }
 
-// Deliberately does NOT search the branch material: the probe is the bloom's
-// tuning instrument, and the branch borrows the bloom's uniform family anyway.
 function findUniform(tm: ThreeManager, name: string): THREE.IUniform | null {
   return tm.roseMaterial.uniforms[name] ?? tm.ditherMaterial.uniforms[name] ?? null;
 }
@@ -75,19 +73,10 @@ export function installRoseProbe(tm: ThreeManager): void {
   const read = (): { data: Uint8Array; width: number; height: number } | null => {
     const target = tm.sceneTarget;
     if (!target) return null;
-    // The branch writes alpha=1 like the bloom and would pollute every
-    // statistic (coverage, tone window, plate shares). Hide it for the
-    // measured frame, restore, and repaint so the canvas isn't left bare.
-    const branch = tm.branchMesh?.visible ? tm.branchMesh : null;
-    if (branch) branch.visible = false;
     tm.render();
     const { width, height } = target;
     const data = new Uint8Array(width * height * 4);
     tm.renderer.readRenderTargetPixels(target, 0, 0, width, height, data);
-    if (branch) {
-      branch.visible = true;
-      tm.render();
-    }
     return { data, width, height };
   };
 

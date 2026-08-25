@@ -14,9 +14,8 @@
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-// Imported (not served from public/) so Vite content-hashes the filenames, which
+// Imported (not served from public/) so Vite content-hashes the filename, which
 // is what makes the immutable cache header in nginx.conf safe.
-import branchUrl from '../../assets/branch.glb?url';
 import roseUrl from '../../assets/rose.glb?url';
 
 /** Caption content, authored in Blender and carried through the bake. */
@@ -130,27 +129,17 @@ function buildPlateLUT(plates: number[], heart: boolean[] = []): THREE.DataTextu
   return texture;
 }
 
-/** The baked bloom. */
-export function loadRoseAsset(): Promise<RoseAsset> {
-  return loadBakedAsset(roseUrl, 'rose.glb');
-}
-
-/** The baked branch. Same bake, same contract (its Furled key is identity). */
-export function loadBranchAsset(): Promise<RoseAsset> {
-  return loadBakedAsset(branchUrl, 'branch.glb');
-}
-
-async function loadBakedAsset(url: string, name: string): Promise<RoseAsset> {
+export async function loadRoseAsset(): Promise<RoseAsset> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
 
-  const gltf = await loader.loadAsync(url);
+  const gltf = await loader.loadAsync(roseUrl);
 
   let mesh: THREE.Mesh | null = null;
   gltf.scene.traverse((object) => {
     if (!mesh && (object as THREE.Mesh).isMesh) mesh = object as THREE.Mesh;
   });
-  if (!mesh) throw new RoseAssetError(`${name} contains no mesh`);
+  if (!mesh) throw new RoseAssetError('rose.glb contains no mesh');
 
   // Narrowing through traverse's callback loses the type; it is a Mesh by the guard above.
   const roseMesh = mesh as THREE.Mesh;
@@ -160,7 +149,7 @@ async function loadBakedAsset(url: string, name: string): Promise<RoseAsset> {
   // no compensating scale is introduced). Anything else means the asset was
   // produced by a different pipeline and the geometry would render at the wrong size.
   if (!roseMesh.matrix.equals(new THREE.Matrix4())) {
-    throw new RoseAssetError(`${name} node carries a transform; the bake must emit identity`);
+    throw new RoseAssetError('rose.glb node carries a transform; the bake must emit identity');
   }
 
   // Drop the material GLTFLoader synthesised -- the print supplies its own.
@@ -173,7 +162,7 @@ async function loadBakedAsset(url: string, name: string): Promise<RoseAsset> {
 
   const raw = geometry.getAttribute('_rose');
   if (!raw) {
-    throw new RoseAssetError(`${name} is missing the _ROSE attribute -- the bake regressed. See docs/rose-spec.md.`);
+    throw new RoseAssetError('rose.glb is missing the _ROSE attribute -- the bake regressed. See docs/rose-spec.md.');
   }
   // Rename off the underscore so the shader can declare a plain `aRose`.
   // A leading underscore is legal GLSL, but there is no reason to find out
@@ -183,22 +172,22 @@ async function loadBakedAsset(url: string, name: string): Promise<RoseAsset> {
 
   const raw2 = geometry.getAttribute('_rose2');
   if (!raw2) {
-    throw new RoseAssetError(`${name} is missing the _ROSE2 attribute -- the bake regressed. See docs/rose-spec.md.`);
+    throw new RoseAssetError('rose.glb is missing the _ROSE2 attribute -- the bake regressed. See docs/rose-spec.md.');
   }
   geometry.setAttribute('aRose2', raw2);
   geometry.deleteAttribute('_rose2');
 
   if (!geometry.morphAttributes.position?.length) {
-    throw new RoseAssetError(`${name} has no morph target; the bloom reveal has nothing to animate`);
+    throw new RoseAssetError('rose.glb has no morph target; the bloom reveal has nothing to animate');
   }
 
   const extras = (gltf.userData?.rose ?? gltf.scene.userData?.rose) as RoseExtras | undefined;
   if (!extras) {
-    throw new RoseAssetError(`${name} carries no extras.rose; the plate table and extents are missing`);
+    throw new RoseAssetError('rose.glb carries no extras.rose; the plate table and extents are missing');
   }
   if (!(extras.version >= MIN_EXTRAS_VERSION)) {
     throw new RoseAssetError(
-      `${name} is version ${extras.version}, but this build needs ${MIN_EXTRAS_VERSION}. ` +
+      `rose.glb is version ${extras.version}, but this build needs ${MIN_EXTRAS_VERSION}. ` +
         'Its plate indices predate the crimson plate, so bone petals would print crimson. Run `npm run bake`.',
     );
   }

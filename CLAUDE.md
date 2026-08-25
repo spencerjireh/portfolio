@@ -130,7 +130,7 @@ js/
     ├── scene-controller.ts    # Mouse tracking, idle, bloom reveal, plate density ease
     ├── plate-restrike.ts      # Takes the plate off the table when a record replaces it
     ├── rose-mesh.ts           # Baked-asset loader: the bloom, and the branch beside it
-    └── shaders/               # rose, dither, displacement
+    └── shaders/               # rose, dither
 
 css/
 ├── main.css           # @layer import orchestration
@@ -199,7 +199,18 @@ two-tone rule does not allow.
 ## Shader Conventions
 
 Shaders export `{ vertexShader, fragmentShader }` with GLSL template strings. Uniforms defined at
-the top of each shader. Ping-pong buffering used for the displacement simulation.
+the top of each shader.
+
+**The table's light and the hand's field.** Both live in the dither pass (`shaders/dither.ts`)
+as LUMA folded in before the Bayer threshold, so they are screened by the same matrix as the
+bloom and leave with the plate under `u_printDensity`. The light is a static radial falloff from
+the top-right corner (`u_lightOrigin`/`u_lightReach`/`u_lightLuma`) that gives the void a sparse
+resting tone; the hand is a smaller radial bias (`u_handCenter`/`u_handStrength`/`u_handRadius`/
+`u_handBias`) that trails the eased pointer, added to the bloom's own luma ONLY where print is under it; the
+bare table is untouched by the hand. Void cells lit by the light are forced to bone, or the plate-select chain
+would print them rose. The pointer moves NOTHING on the table; it only changes how many cells
+clear the threshold. Dials are `TABLE` in `rose-params.ts`; `SceneController.update` writes the
+hand on desktop only (`ThreeManager.setHand`), so mobile and reduced motion get the light alone.
 
 `u_voidRect` fades the rose to void under the only type set on the table (the plate caption), so
 it stays legible without a DOM backing. `ThreeManager.updateVoidRect` measures it.
@@ -216,43 +227,25 @@ The CSS dissolve screens the legend's *type* through the same 8x8 matrix, author
 data URI in `components.css`. The two cannot generate each other (one is a `DataTexture`, one a
 data URI), so they are kept in step by hand — `shaders/dither.ts` is the source of truth.
 
-### The table's depth
+### What the pointer does not do (struck 2026-08-25)
 
-The table is not flat. One leafed cane (`assets/branch.glb`) enters from the top-right corner
-and exits the frame, hung BEHIND the bloom at a real scene depth (`BRANCH.Z`), and the pointer
-drives a pure camera translation (`setParallax`) — so the branch carries the parallax while
-the bloom, which recovers 75% of the camera shift (`PARALLAX.ROSE_FOLLOW`, applied by
-`applyRoseOffset`, the ONE writer of the group's x/y), sits nearly still. Two things here are
-load-bearing and were learned the expensive way. Scale and frame-anchoring: a large element
-that exits the frame reads as a branch of a plant just out of view, where the small floating
-petal fragments this replaced read as debris. And quieting the bloom by counter-shift rather
-than by shrinking camera travel: the bloom-to-branch differential has to clear a 2px dither
-cell or the whole layering quantizes to stillness.
+Two rounds of pointer-driven motion were built and removed. Round one (ae79454): a per-vertex
+push under the cursor, and fallen-petal fragments scattered at depth. Round two (c861f86): a
+camera parallax against a large leafed cane hung behind the bloom (`assets/branch.glb`), and a
+whole-bloom sprung LEAN away from the pointer. Both rounds are gone from the runtime; the branch
+bake tooling (`npm run bake:branch`, `branch.blend`, `scripts/scaffold/make_branch_blend.py`) is
+kept so the asset can be regrown if a future approach wants it.
 
-The branch is its own bake (`npm run bake:branch`, grown by
-`scripts/scaffold/make_branch_blend.py` the way the bloom is grown by its scaffold): all
-sage, an IDENTITY Furled key so the budless asset satisfies the pipeline's morph contract
-unmodified, `--skip-centroid` because it has no spin axis, and a `Base` group painted on
-every attachment row — without it the bake's origin-proximity rim inference inverts the rim
-field on leaflets that point back toward the origin. At runtime it shares the rose shader
-family but never the bloom's transforms (own group, directly in the scene), with the
-divergences a branch needs: `u_depthLift` 0 (depth tone is referenced to the bloom's plane —
-at branch depth it drives every fragment to void), openRamp collapsed, no wedge, a leafier
-breeze. `u_printDensity` screens the whole target, so the branch lifts off the table with the
-plate for free. Desktop only; hidden below 1024px; its load failure is caught separately and
-can never cost the bloom.
+The pointer now bends only the dither (see "The table's light and the hand's field" above); the
+old displacement ripple is deleted too. What the rounds established, and what any next attempt
+must respect:
 
-The cursor moves the flower as one rigid object: the bloom LEANS away from a pointer near it
-and springs back (`LEAN` in rose-params.ts, springs in scene-controller, added into
-`setPrecession`'s writes — still the one writer of the group's rotation). Whole-object
-rotation, not a vertex field: a per-vertex push was built and rejected because the dither
-quantizes small incoherent motion into churning dots — only a large coherent silhouette
-change reads through the screen. The lean's target ramps through zero at the bloom's anchor
-(the direction flip there would otherwise jitter) and fades out by `LEAN.FAR`, so a pointer
-parked over the sheet leaves the flower alone. `LEAN.MAX` is budgeted INSIDE the fit solve's
-worst-case pose sweep; the FILL slack's only tenant is the parallax residual, and the breeze
-stays inside `HULL_PAD`. When something must shrink, the dial is `LEAN.MAX` or a `PARALLAX`
-amplitude — never `HULL_PAD`.
+- The dither quantizes small or incoherent motion into churning dots. Only a large, rigid
+  silhouette change reads through a 2px screen.
+- A secondary element that floats reads as debris; one that is frame-anchored and exits the
+  frame reads as scenery. Even so, a second object under the bloom competed with it.
+- Every pointer-coupled motion has to be budgeted inside the fit solve (`LEAN.MAX` was), never
+  leaked into `HULL_PAD`.
 
 ## Deployment
 

@@ -111,79 +111,33 @@ export const SCROLL = {
 } as const;
 
 /**
- * Table depth: the sheet lies ON the table, so the two are not at the same
- * distance from the reader. The camera translates a few hundredths of a
- * world unit with the pointer (and lifts slightly with scroll). The bloom
- * itself recovers ROSE_FOLLOW of that travel (applyRoseOffset in
- * three-manager.ts), so it sits nearly still while the branch -- at a real
- * scene depth, not counter-shifted -- carries the parallax. Quieting the
- * bloom by shrinking camera travel instead would kill the layering: the
- * bloom-to-branch differential has to clear a 2px dither cell or the whole
- * effect quantizes to stillness.
+ * The table: what the pointer does, and what the void carries at rest.
  *
- * The budget: the bloom's residual (1 - ROSE_FOLLOW) x (Y + SCROLL_Y) is the
- * only tenant of the fit solve's FILL slack (~0.057 world at the binding
- * wall) -- the lean is budgeted INSIDE the solve's pose sweep instead, and
- * the breeze inside HULL_PAD. Keep it that way.
- */
-export const PARALLAX = {
-  /** World units of camera travel at full pointer deflection. */
-  X: 0.018,
-  Y: 0.014,
-  /** World units of camera lift at one viewport of scroll. */
-  SCROLL_Y: 0.012,
-  SCROLL_TAU_S: 0.25,
-  /** Fraction of the camera shift the bloom follows (recovers). */
-  ROSE_FOLLOW: 0.75,
-} as const;
-
-/**
- * The hand: the bloom leans AWAY from the pointer as one rigid object and
- * springs back. Whole-object rotation, not a vertex field -- the dither
- * quantizes small incoherent motion into churning dots, and only a large
- * coherent silhouette change reads through it. The spring is mildly
- * underdamped (zeta ~0.64) so the settle carries a hint of overshoot.
+ * Three rounds of pointer-driven motion of the bloom were built and struck
+ * (a vertex push, a camera parallax with a branch at depth, a sprung lean).
+ * Two laws came out of them: the dither quantizes small or incoherent motion
+ * into churning dots, and a second object beside the bloom competes with it.
+ * So the pointer now bends the SCREEN, never the object -- a threshold bias
+ * in the dither pass that follows the eased pointer and makes dots appear --
+ * and the void's depth is a static light from one corner, not a thing.
  *
- * MAX is budgeted INSIDE the fit solve: applyFit's worst-case pose sweep
- * grows by it, so the bloom sizes itself such that a full lean can never
- * reach a wall. The dial for a smaller fit cost is MAX -- never HULL_PAD.
- *
- * NEAR/FAR are in viewport-height units of pointer distance from the bloom's
- * anchor: full effect inside NEAR (ramping through zero AT the anchor, or
- * the direction flip there would jitter), fading to nothing by FAR so a
- * pointer parked over the sheet leaves the flower alone.
+ * Reach and radius are in viewport heights; luma values are in the dither's
+ * [0, 1] threshold space, where 1/64 is one more cell lit per Bayer tile.
  */
-export const LEAN = {
-  /** Whole-bloom tilt at full proximity, radians. */
-  MAX: 0.07,
-  /** Spring stiffness (1/s^2) and damping (1/s). */
-  K: 30,
-  C: 7,
-  NEAR: 0.12,
-  FAR: 0.45,
-} as const;
-
-/**
- * The branch: one large leafed cane (assets/branch.glb, grown by
- * scripts/scaffold/make_branch_blend.py and baked like the bloom), hung
- * behind the bloom at a real scene depth so the camera parallax layers it
- * against the nearly-still flower. Frame-anchored: it enters from the
- * top-right corner and exits the frame, which is what makes it read as a
- * branch of a larger plant rather than a floating fragment.
- */
-export const BRANCH = {
-  /** Scene depth. Behind the bloom; camera sits at z=6, far plane at 9. */
-  Z: -1.6,
-  /** Anchor of the branch group, bottom-left-origin NDC at depth Z. */
-  NDC_X: 0.86,
-  NDC_Y: 0.88,
-  /** World scale. Constant, NOT the fit scale: the branch is anchored to the
-   *  frame, and frame height in world units never changes. */
-  SCALE: 1.1,
-  /** Group tumble [x, y, z] radians; the blend is authored flat. */
-  ROT: [0.2, -0.12, -0.35],
-  /** Leaf flutter: above the old litter's 0.01, under the bloom's 0.03. */
-  WIND_AMP: 0.012,
+export const TABLE = {
+  /** Corner the table is lit from, viewport fraction, bottom-left origin. */
+  LIGHT_ORIGIN: [1, 1],
+  /** The light reaches about the bloom and is gone before the sheet's edge. */
+  LIGHT_REACH: 0.9,
+  /** ~4 of 64 cells lit at the corner. */
+  LIGHT_LUMA: 0.06,
+  /** The hand bends the screen only where print is under it; the void keeps its light. */
+  HAND_RADIUS: 0.12,
+  HAND_BIAS: 0.05,
+  /** Pointer position easing; the field trails the hand by about this. */
+  HAND_TAU_S: 0.1,
+  /** Strength easing as the pointer enters or leaves the window. */
+  HAND_FADE_TAU_S: 0.35,
 } as const;
 
 /**
