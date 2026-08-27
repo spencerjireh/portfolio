@@ -309,12 +309,13 @@ async function verify({ outPath, io, nv, nt, rose, rose2, extras, scale, radialE
     ['_ROSE2', rtRose2Arr, rtRose2],
   ]) {
     if (arr.constructor !== Uint8Array) {
-      throw new Error(`verify: ${name} came back as ${arr.constructor.name}, expected Uint8Array -- it was requantized`);
+      throw new Error(
+        `verify: ${name} came back as ${arr.constructor.name}, expected Uint8Array -- it was requantized`,
+      );
     }
     if (!acc.getNormalized()) throw new Error(`verify: ${name} lost its normalized flag`);
   }
-  const key = (a, b, i) =>
-    `${a[i]},${a[i + 1]},${a[i + 2]},${a[i + 3]}|${b[i]},${b[i + 1]},${b[i + 2]},${b[i + 3]}`;
+  const key = (a, b, i) => `${a[i]},${a[i + 1]},${a[i + 2]},${a[i + 3]}|${b[i]},${b[i + 1]},${b[i + 2]},${b[i + 3]}`;
   const before = new Map();
   for (let i = 0; i < rose.length; i += 4) {
     const k = key(rose, rose2, i);

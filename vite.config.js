@@ -21,16 +21,8 @@ export default defineConfig({
 
     rollupOptions: {
       output: {
-        manualChunks: {
-          'webgl': [
-            '/js/webgl/three-manager.ts',
-            '/js/webgl/scene-controller.ts',
-            '/js/webgl/rose-mesh.ts',
-            '/js/webgl/shaders/rose.ts',
-            '/js/webgl/shaders/dither.ts',
-            '/js/webgl/shaders/displacement.ts'
-          ]
-        },
+        // No manualChunks: js/webgl/boot.ts is the only dynamic-import boundary,
+        // so Rollup already splits everything three.js into its own chunk.
         assetFileNames: (assetInfo) => {
           const ext = assetInfo.name.split('.').pop();
           if (ext === 'css') return 'assets/css/[name]-[hash][extname]';

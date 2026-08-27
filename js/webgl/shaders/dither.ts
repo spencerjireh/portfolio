@@ -11,7 +11,7 @@
  */
 
 import * as THREE from 'three';
-import { INK_CRIMSON, INK_MADDER, INK_ROSE, INK_SAGE } from '../rose-params';
+import { INK_CRIMSON, INK_MADDER, INK_ROSE, INK_SAGE, TABLE } from '../rose-params';
 
 export const ditherShader = {
   uniforms: {
@@ -63,13 +63,13 @@ export const ditherShader = {
      * the bare table is untouched by the hand. Void cells lit by the light
      * are forced to bone, or the plate-select chain would print them rose.
      */
-    u_lightOrigin: { value: new THREE.Vector2(1, 1) },
-    u_lightReach: { value: 0.9 },
-    u_lightLuma: { value: 0.06 },
+    u_lightOrigin: { value: new THREE.Vector2(TABLE.LIGHT_ORIGIN[0], TABLE.LIGHT_ORIGIN[1]) },
+    u_lightReach: { value: TABLE.LIGHT_REACH },
+    u_lightLuma: { value: TABLE.LIGHT_LUMA },
     u_handCenter: { value: new THREE.Vector2(0.5, 0.5) },
     u_handStrength: { value: 0.0 },
-    u_handRadius: { value: 0.12 },
-    u_handBias: { value: 0.05 },
+    u_handRadius: { value: TABLE.HAND_RADIUS },
+    u_handBias: { value: TABLE.HAND_BIAS },
   },
 
   vertexShader: /* glsl */ `

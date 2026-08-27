@@ -1,5 +1,5 @@
 import { getCachedBundle, setCachedBundle } from './cache';
-import { fetchBundle } from './client';
+import { fetchBundle, normalizeBundleResponse } from './client';
 import type { PortfolioBundle } from './types';
 
 /**
@@ -25,7 +25,10 @@ async function fetchBaked(): Promise<PortfolioBundle | null> {
   try {
     const res = await fetch(BAKED_URL);
     if (!res.ok) return null;
-    return (await res.json()) as PortfolioBundle;
+    // Normalized like the live bundle, so the change check below compares
+    // like with like: the bake writes the CMS payload verbatim, and a key-order
+    // difference alone would otherwise re-set the leaf on every visit.
+    return normalizeBundleResponse(await res.json());
   } catch {
     return null; // no baked bundle in this build
   }

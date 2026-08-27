@@ -15,6 +15,7 @@
  */
 
 import type { RecordChangeDetail } from '../ui/detail-panel';
+import { TABLE_QUERY } from '../utils';
 import type { SceneController } from './scene-controller';
 
 /** Full print: the specimen alone on the table. */
@@ -32,20 +33,21 @@ const INK_FULL = 1;
  */
 const INK_UNDER_LEGEND = 0;
 
-/**
- * The plate only comes off where there is a table. Below the desktop
- * breakpoint the legend is not a legend at all -- it is the second sheet,
- * covering the void completely -- so there is nothing to clear, and fading a
- * hidden rose would only wake the demand-rendered loop for no picture.
- */
-const TABLE_QUERY = '(min-width: 1024px)';
-
 export function initPlateRestrike(sceneController: SceneController): () => void {
   const ac = new AbortController();
+  // The plate only comes off where there is a table. Below the desktop
+  // breakpoint the legend is not a legend at all -- it is the second sheet,
+  // covering the void completely -- so there is nothing to clear, and fading a
+  // hidden rose would only wake the demand-rendered loop for no picture.
   const onTable = window.matchMedia(TABLE_QUERY);
 
-  /** Whether a record is currently set on the table. */
-  let occupied = false;
+  /**
+   * Whether a record is currently set on the table. Seeded from the legend
+   * itself rather than assumed clear: this module binds only once the three.js
+   * chunk lands, and a reader who opened a row before that has already
+   * dispatched a `recordchange` to nobody.
+   */
+  let occupied = document.querySelector('[data-detail-panel]')?.classList.contains('is-visible') ?? false;
 
   const apply = (): void => {
     sceneController.setPlateDensity(occupied && onTable.matches ? INK_UNDER_LEGEND : INK_FULL);
@@ -67,6 +69,8 @@ export function initPlateRestrike(sceneController: SceneController): () => void 
   // blank on a narrow viewport that has no legend over it, or printed under a
   // legend that has just appeared.
   onTable.addEventListener('change', apply, { signal: ac.signal });
+
+  apply();
 
   return () => ac.abort();
 }

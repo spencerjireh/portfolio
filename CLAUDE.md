@@ -117,8 +117,11 @@ js/
 ├── api/
 │   ├── content-loader.ts      # Baked bundle first, live CMS revalidation second
 │   ├── client.ts, cache.ts    # API fetch with ETag; localStorage fallback
+│   ├── config.ts, types.ts    # API base URL; the bundle's record types
 │   ├── renderers.ts           # Sets the leaf from the bundle
 │   └── store.ts               # Typed records the detail panel reads by index
+├── chat/
+│   └── markdown.ts            # Renders the correspondence replies
 ├── ui/
 │   ├── detail-panel.ts        # The record: legend on the table, second sheet below 1024px
 │   ├── copy-email.ts          # Delegated; confirms in place
@@ -129,11 +132,14 @@ js/
     ├── three-manager.ts       # Renderer, dither pass, void-rect clearing, print density
     ├── scene-controller.ts    # Mouse tracking, idle, bloom reveal, plate density ease
     ├── plate-restrike.ts      # Takes the plate off the table when a record replaces it
-    ├── rose-mesh.ts           # Baked-asset loader: the bloom, and the branch beside it
+    ├── rose-mesh.ts           # Baked-asset loader for the bloom (the branch is struck; see below)
+    ├── rose-params.ts         # Dials: inks, fit, wind, TABLE (the light and the hand)
+    ├── rose-probe.ts          # window.__rose, the in-tree print probe
     └── shaders/               # rose, dither
 
 css/
 ├── main.css           # @layer import orchestration
+├── reset.css          # Base reset; holds the ::selection rubric
 ├── design-tokens.css  # Two-tone palette, golden ratio spacing
 ├── typography.css     # Self-hosted @font-face + base type
 ├── layout.css         # The leaf, the register, the second sheet

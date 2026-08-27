@@ -52,7 +52,7 @@ export async function fetchBundle(useEtag = true): Promise<{ bundle: PortfolioBu
   return { bundle: normalizeBundleResponse(payload), notModified: false };
 }
 
-function normalizeBundleResponse(data: Record<string, unknown[]>): PortfolioBundle {
+export function normalizeBundleResponse(data: Record<string, unknown[]>): PortfolioBundle {
   const sortByOrder = <T extends { sortOrder: number }>(items: T[]): T[] =>
     [...items].sort((a, b) => a.sortOrder - b.sortOrder);
 

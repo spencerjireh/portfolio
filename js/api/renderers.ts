@@ -173,4 +173,8 @@ export function renderAllContent(bundle: PortfolioBundle): void {
   if (bundle.skill.length) renderTechnologies(bundle.skill);
   if (bundle.project.length) renderProjects(bundle.project);
   // contact + hobby are chat-side content; the leaf's foot is set from `link`
+
+  // The register's rows are new elements now; anything holding one (the
+  // detail panel's manicule, its hovered row) re-finds it on this.
+  window.dispatchEvent(new CustomEvent('contentrendered'));
 }

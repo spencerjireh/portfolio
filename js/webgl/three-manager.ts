@@ -10,8 +10,9 @@
  */
 
 import * as THREE from 'three';
+import { TABLE_QUERY } from '../utils';
 import { loadRoseAsset, type RoseAsset } from './rose-mesh';
-import { FALLBACK_SPEC, gustEnvelope, POSE, PRECESS, type RoseSpec, TABLE, WIND } from './rose-params';
+import { FALLBACK_SPEC, gustEnvelope, POSE, PRECESS, type RoseSpec, WIND } from './rose-params';
 import { createBayerTexture, ditherShader } from './shaders/dither';
 import { roseShader } from './shaders/rose';
 
@@ -51,7 +52,6 @@ const FILL = 0.94;
  * this is what MIN_FIT_SCALE used to buy, stated as an intention instead of a floor.
  */
 const FILL_NARROW = 1.06;
-const NARROW_BREAKPOINT = 1024;
 /** Right edge of the hero sheet, as a fraction of viewport width. Mirrors --column-ratio. */
 const COLUMN_RATIO = 0.382;
 /** Azimuths sampled per profile point. Radial error between samples is 1-cos(pi/n), 0.2% here. */
@@ -126,6 +126,9 @@ export class ThreeManager {
 
   // Canvas resize observer
   private resizeObserver: ResizeObserver;
+
+  /** The table breakpoint, read the same way the legend and the plate read it. */
+  private readonly onTable = window.matchMedia(TABLE_QUERY);
 
   // Track canvas size for mobile resize filtering (iOS toolbar animation)
   private lastCanvasWidth: number = 0;
@@ -212,14 +215,9 @@ export class ThreeManager {
     });
     this.bayerTexture = createBayerTexture();
     this.ditherMaterial.uniforms.tBayer.value = this.bayerTexture;
-    // The table's light and the hand's field: static dials from TABLE; the
-    // hand's centre and strength are written per frame by setHand.
-    const du = this.ditherMaterial.uniforms;
-    du.u_lightOrigin.value.set(TABLE.LIGHT_ORIGIN[0], TABLE.LIGHT_ORIGIN[1]);
-    du.u_lightReach.value = TABLE.LIGHT_REACH;
-    du.u_lightLuma.value = TABLE.LIGHT_LUMA;
-    du.u_handRadius.value = TABLE.HAND_RADIUS;
-    du.u_handBias.value = TABLE.HAND_BIAS;
+    // The table's light and the hand's field: the static dials come from
+    // TABLE via the shader's own defaults; the hand's centre and strength are
+    // written per frame by setHand.
     this.ditherMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ditherMaterial);
     this.ditherScene.add(this.ditherMesh);
 
@@ -439,7 +437,9 @@ export class ThreeManager {
     const height = this.canvas.clientHeight;
     if (width === 0 || height === 0) return;
 
-    const narrow = width < NARROW_BREAKPOINT;
+    // Same media query as the legend and the plate-restrike: clientWidth
+    // excludes a classic scrollbar, so it would disagree with them by its width.
+    const narrow = !this.onTable.matches;
     // Center the bloom horizontally in the right 62% of the viewport.
     // On narrow (mobile) viewports the column layout stacks, so center instead.
     const centerNdcX = narrow ? 0.5 : ROSE_CENTER_NDC_X;

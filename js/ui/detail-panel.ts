@@ -51,7 +51,7 @@
 
 import { countOf, type DetailKind, getExperience, getProject } from '../api/store';
 import type { ExperienceData, ProjectData } from '../api/types';
-import { escUrl, inlineNodes } from '../utils';
+import { escUrl, inlineNodes, TABLE_QUERY } from '../utils';
 
 const PANEL_LINGER_DURATION = 1000;
 const HOVER_OPEN_DELAY = 120;
@@ -109,7 +109,7 @@ export function initDetailPanel(): () => void {
   const nextBtn = panel.querySelector<HTMLButtonElement>('[data-panel-next]');
 
   const ac = new AbortController();
-  const desktopMq = window.matchMedia('(min-width: 1024px)');
+  const desktopMq = window.matchMedia(TABLE_QUERY);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let isDesktop = desktopMq.matches;
 
@@ -432,6 +432,15 @@ export function initDetailPanel(): () => void {
       }
 
       if (e.animationName === 'legend-reform') {
+        // A close issued mid-re-form: dismiss() could not start the erode over
+        // a running dissolve, so the finished re-form turns into the departure
+        // here, and the erode's own end takes the sheet down.
+        if (closingAfterErode) {
+          panel.classList.remove('is-reforming');
+          panel.classList.add('is-eroding');
+          return;
+        }
+
         // A record that arrived while this one was re-forming would otherwise
         // be dropped here: resetDissolve clears the pending target, and `shown`
         // was already advanced to it, so the sheet would sit on the wrong
@@ -544,8 +553,12 @@ export function initDetailPanel(): () => void {
     cancelHoverOpen();
     if (!show(at)) return;
 
+    // A new place opens at its head. Returning to the same place keeps the
+    // offset show() just stashed; reading scrollTop here would capture the
+    // PREVIOUS record's, since on the table applyRecord is deferred to the
+    // dissolve's trough.
+    if (!same(pinned, at)) pinnedScrollTop = 0;
     pinned = at;
-    pinnedScrollTop = content?.scrollTop ?? 0;
     markRow(at);
     panel.classList.add('is-pinned');
     announce(at, 'pinned');
@@ -771,6 +784,17 @@ export function initDetailPanel(): () => void {
       isDesktop = e.matches;
       hoveredRow = null;
       closePanel(false);
+    },
+    { signal: ac.signal },
+  );
+
+  // The live CMS re-set the leaf: the register's rows are new elements, so the
+  // manicule is put back on the pinned row and the old hovered row let go.
+  window.addEventListener(
+    'contentrendered',
+    () => {
+      hoveredRow = null;
+      markRow(pinned);
     },
     { signal: ac.signal },
   );

@@ -111,7 +111,14 @@ for (const [group, titles] of GROUPS) {
     writeFileSync(resolve(OUT, name), Buffer.from(await bytes.arrayBuffer()));
     const license = meta(page, 'LicenseShortName') || 'see Commons';
     console.log(`  ${name.padEnd(14)} ${info.width}x${info.height}  ${license}`);
-    credits.push({ file: name, title, license, credit: meta(page, 'Credit'), artist: meta(page, 'Artist'), url: info.descriptionurl });
+    credits.push({
+      file: name,
+      title,
+      license,
+      credit: meta(page, 'Credit'),
+      artist: meta(page, 'Artist'),
+      url: info.descriptionurl,
+    });
     ok++;
   }
 }

@@ -52,3 +52,10 @@ export function inlineNodes(markup: string): Node[] {
   }
   return out;
 }
+
+/**
+ * The table breakpoint. Above it the record is a legend set in the void; below
+ * it, a second sheet. Mirrors the `@media (min-width: 1024px)` rules in css/;
+ * every TypeScript reading of the breakpoint goes through this one string.
+ */
+export const TABLE_QUERY = '(min-width: 1024px)';
