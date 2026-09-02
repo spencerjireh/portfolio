@@ -215,9 +215,6 @@ export class ThreeManager {
     });
     this.bayerTexture = createBayerTexture();
     this.ditherMaterial.uniforms.tBayer.value = this.bayerTexture;
-    // The table's light and the hand's field: the static dials come from
-    // TABLE via the shader's own defaults; the hand's centre and strength are
-    // written per frame by setHand.
     this.ditherMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ditherMaterial);
     this.ditherScene.add(this.ditherMesh);
 
@@ -314,19 +311,6 @@ export class ThreeManager {
     if (uniform.value === next) return false;
     uniform.value = next;
     return true;
-  }
-
-  /**
-   * The hand's light: where the eased pointer is (viewport fraction,
-   * bottom-left origin -- the same space as u_voidRect) and how strongly it
-   * bears on the screen. It bends the dither threshold, never the bloom; see
-   * u_handBias in shaders/dither.ts. Never called on mobile or under reduced
-   * motion, so strength rests at 0 there.
-   */
-  setHand(x: number, y: number, strength: number): void {
-    const u = this.ditherMaterial.uniforms;
-    (u.u_handCenter.value as THREE.Vector2).set(x, y);
-    u.u_handStrength.value = strength;
   }
 
   getPrintDensity(): number {
@@ -545,8 +529,7 @@ export class ThreeManager {
       uniform.set(-1, -1, -1, -1);
       return;
     }
-    // Same normalized space as the mouse tracking: viewport fraction,
-    // Y flipped to the shader's bottom-left origin
+    // Viewport fraction, Y flipped to the shader's bottom-left origin
     uniform.set(
       rect.left / window.innerWidth,
       1 - rect.bottom / window.innerHeight,

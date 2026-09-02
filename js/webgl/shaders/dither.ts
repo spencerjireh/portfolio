@@ -11,7 +11,7 @@
  */
 
 import * as THREE from 'three';
-import { INK_CRIMSON, INK_MADDER, INK_ROSE, INK_SAGE, TABLE } from '../rose-params';
+import { INK_CRIMSON, INK_MADDER, INK_ROSE, INK_SAGE } from '../rose-params';
 
 export const ditherShader = {
   uniforms: {
@@ -49,27 +49,6 @@ export const ditherShader = {
     // visible bite out of the silhouette and read as damage, where a short one
     // reads as a reserve left in the plate for the type.
     u_voidFeather: { value: 24.0 },
-    /**
-     * The table's light and the hand's field. Both are LUMA, folded in before
-     * the threshold, so they are screened by the same Bayer matrix as the
-     * bloom and leave with the plate under u_printDensity. Neither moves
-     * anything: the only thing the pointer changes on the table is how many
-     * cells clear the threshold. Dials live in TABLE (rose-params.ts).
-     *
-     * Light: a radial falloff from one corner of the viewport, in viewport
-     * heights, giving the void a sparse resting tone so the bloom sits on
-     * something. Hand: a smaller radial bias that follows the eased pointer,
-     * added to the bloom's own luma (it fills in a little) and nowhere else:
-     * the bare table is untouched by the hand. Void cells lit by the light
-     * are forced to bone, or the plate-select chain would print them rose.
-     */
-    u_lightOrigin: { value: new THREE.Vector2(TABLE.LIGHT_ORIGIN[0], TABLE.LIGHT_ORIGIN[1]) },
-    u_lightReach: { value: TABLE.LIGHT_REACH },
-    u_lightLuma: { value: TABLE.LIGHT_LUMA },
-    u_handCenter: { value: new THREE.Vector2(0.5, 0.5) },
-    u_handStrength: { value: 0.0 },
-    u_handRadius: { value: TABLE.HAND_RADIUS },
-    u_handBias: { value: TABLE.HAND_BIAS },
   },
 
   vertexShader: /* glsl */ `
@@ -94,39 +73,20 @@ export const ditherShader = {
     uniform vec4 u_voidRect;
     uniform float u_voidFeather;
     uniform float u_printDensity;
-    uniform vec2 u_lightOrigin;
-    uniform float u_lightReach;
-    uniform float u_lightLuma;
-    uniform vec2 u_handCenter;
-    uniform float u_handStrength;
-    uniform float u_handRadius;
-    uniform float u_handBias;
 
     varying vec2 vUv;
 
     void main() {
       vec4 scene = texture2D(tScene, vUv);
-      // Distances in texels so the fields are circles, not ellipses.
-      vec2 p = vUv * u_lowResolution;
-      float vh = u_lowResolution.y;
+      // Ink first, so everything below screens against what the plate is
+      // actually carrying. At 0 nothing clears the Bayer threshold and the
+      // table is bare.
+      float luma = scene.r * u_printDensity;
 
-      // The hand's field and the table's light (see the uniform notes).
-      float hand = u_handStrength * u_handBias
-        * (1.0 - smoothstep(0.0, u_handRadius * vh, distance(p, u_handCenter * u_lowResolution)));
-      float light = u_lightLuma
-        * (1.0 - smoothstep(0.0, u_lightReach * vh, distance(p, u_lightOrigin * u_lowResolution)));
-
-      // The bloom fills in a little under the hand -- and ONLY the bloom: the
-      // hand bends the screen where there is print under it, and the bare
-      // table carries nothing but its static light. Ink last, so everything
-      // screens against what the plate is actually carrying: at 0 nothing
-      // clears the Bayer threshold and the table is bare, light and all.
-      float printed = step(0.002, scene.r);
-      float luma = max(scene.r + hand * printed, light) * u_printDensity;
-
-      // The print fades to void under the printed index: zero inside the rect,
+      // The rose fades to void under the printed index: zero inside the rect,
       // recovering over u_voidFeather texels so the dither dissolves to sparse
       // dots instead of a hard edge (distance in texels keeps it aspect-correct)
+      vec2 p = vUv * u_lowResolution;
       vec2 c = clamp(p, u_voidRect.xy * u_lowResolution, u_voidRect.zw * u_lowResolution);
       luma *= smoothstep(0.0, u_voidFeather, length(p - c));
 
@@ -141,12 +101,9 @@ export const ditherShader = {
       ink = mix(ink, u_ink2, step(1.5, idx));
       ink = mix(ink, u_ink3, step(2.5, idx));
       ink = mix(ink, u_boneColor, step(3.5, idx));
-      // A bare-table cell lit by the field prints in bone, never in a plate ink
-      ink = mix(ink, u_boneColor, step(scene.r, 0.0));
 
       // Each low-res texel maps to exactly one Bayer cell (Repeat wrapping tiles it)
       float threshold = texture2D(tBayer, (vUv * u_lowResolution) / 8.0).r;
-
 
       float on = step(threshold, luma);
       gl_FragColor = vec4(mix(u_voidColor, ink, on), 1.0);

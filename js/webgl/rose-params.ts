@@ -111,36 +111,6 @@ export const SCROLL = {
 } as const;
 
 /**
- * The table: what the pointer does, and what the void carries at rest.
- *
- * Three rounds of pointer-driven motion of the bloom were built and struck
- * (a vertex push, a camera parallax with a branch at depth, a sprung lean).
- * Two laws came out of them: the dither quantizes small or incoherent motion
- * into churning dots, and a second object beside the bloom competes with it.
- * So the pointer now bends the SCREEN, never the object -- a threshold bias
- * in the dither pass that follows the eased pointer and makes dots appear --
- * and the void's depth is a static light from one corner, not a thing.
- *
- * Reach and radius are in viewport heights; luma values are in the dither's
- * [0, 1] threshold space, where 1/64 is one more cell lit per Bayer tile.
- */
-export const TABLE = {
-  /** Corner the table is lit from, viewport fraction, bottom-left origin. */
-  LIGHT_ORIGIN: [1, 1],
-  /** The light reaches about the bloom and is gone before the sheet's edge. */
-  LIGHT_REACH: 0.9,
-  /** ~4 of 64 cells lit at the corner. */
-  LIGHT_LUMA: 0.06,
-  /** The hand bends the screen only where print is under it; the void keeps its light. */
-  HAND_RADIUS: 0.12,
-  HAND_BIAS: 0.05,
-  /** Pointer position easing; the field trails the hand by about this. */
-  HAND_TAU_S: 0.1,
-  /** Strength easing as the pointer enters or leaves the window. */
-  HAND_FADE_TAU_S: 0.35,
-} as const;
-
-/**
  * Precession: the spin axis itself traces a slow cone, so the silhouette
  * actually changes over a revolution. A pure z-spin on a near-symmetric
  * bloom reads as static no matter how fast it turns.

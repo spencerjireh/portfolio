@@ -130,10 +130,10 @@ js/
 └── webgl/
     ├── boot.ts                # Dynamic-import boundary: everything three.js is behind this
     ├── three-manager.ts       # Renderer, dither pass, void-rect clearing, print density
-    ├── scene-controller.ts    # Mouse tracking, idle, bloom reveal, plate density ease
+    ├── scene-controller.ts    # Bloom reveal, ambient rotation, scroll spin-up, plate density ease
     ├── plate-restrike.ts      # Takes the plate off the table when a record replaces it
     ├── rose-mesh.ts           # Baked-asset loader for the bloom (the branch is struck; see below)
-    ├── rose-params.ts         # Dials: inks, fit, wind, TABLE (the light and the hand)
+    ├── rose-params.ts         # Dials: inks, fit, wind, precession, scroll
     ├── rose-probe.ts          # window.__rose, the in-tree print probe
     └── shaders/               # rose, dither
 
@@ -207,17 +207,6 @@ two-tone rule does not allow.
 Shaders export `{ vertexShader, fragmentShader }` with GLSL template strings. Uniforms defined at
 the top of each shader.
 
-**The table's light and the hand's field.** Both live in the dither pass (`shaders/dither.ts`)
-as LUMA folded in before the Bayer threshold, so they are screened by the same matrix as the
-bloom and leave with the plate under `u_printDensity`. The light is a static radial falloff from
-the top-right corner (`u_lightOrigin`/`u_lightReach`/`u_lightLuma`) that gives the void a sparse
-resting tone; the hand is a smaller radial bias (`u_handCenter`/`u_handStrength`/`u_handRadius`/
-`u_handBias`) that trails the eased pointer, added to the bloom's own luma ONLY where print is under it; the
-bare table is untouched by the hand. Void cells lit by the light are forced to bone, or the plate-select chain
-would print them rose. The pointer moves NOTHING on the table; it only changes how many cells
-clear the threshold. Dials are `TABLE` in `rose-params.ts`; `SceneController.update` writes the
-hand on desktop only (`ThreeManager.setHand`), so mobile and reduced motion get the light alone.
-
 `u_voidRect` fades the rose to void under the only type set on the table (the plate caption), so
 it stays legible without a DOM backing. `ThreeManager.updateVoidRect` measures it.
 
@@ -233,18 +222,22 @@ The CSS dissolve screens the legend's *type* through the same 8x8 matrix, author
 data URI in `components.css`. The two cannot generate each other (one is a `DataTexture`, one a
 data URI), so they are kept in step by hand — `shaders/dither.ts` is the source of truth.
 
-### What the pointer does not do (struck 2026-08-25)
+### What the pointer does not do (struck 2026-08-25 and 2026-09-03)
 
-Two rounds of pointer-driven motion were built and removed. Round one (ae79454): a per-vertex
-push under the cursor, and fallen-petal fragments scattered at depth. Round two (c861f86): a
-camera parallax against a large leafed cane hung behind the bloom (`assets/branch.glb`), and a
-whole-bloom sprung LEAN away from the pointer. Both rounds are gone from the runtime; the branch
-bake tooling (`npm run bake:branch`, `branch.blend`, `scripts/scaffold/make_branch_blend.py`) is
-kept so the asset can be regrown if a future approach wants it.
+Four rounds of pointer-driven and ambient treatment were built and removed. Round one (ae79454):
+a per-vertex push under the cursor, and fallen-petal fragments scattered at depth. Round two
+(c861f86): a camera parallax against a large leafed cane hung behind the bloom
+(`assets/branch.glb`), and a whole-bloom sprung LEAN away from the pointer. Round three
+(bd4f76d): the pointer bending the dither threshold instead of the object (a radial bias that
+followed the eased pointer), and round four, shipped with it: a static corner light laying a
+sparse dot field over the void. All four are gone from the runtime, along with the older
+displacement ripple. The branch bake tooling (`npm run bake:branch`, `branch.blend`,
+`scripts/scaffold/make_branch_blend.py`) is kept so the asset can be regrown if a future
+approach wants it.
 
-The pointer now bends only the dither (see "The table's light and the hand's field" above); the
-old displacement ripple is deleted too. What the rounds established, and what any next attempt
-must respect:
+The pointer now does exactly one thing to the table: hovering a register row lifts the plate
+for the legend (`plate-restrike.ts`). Nothing tracks it continuously. What the rounds
+established, and what any next attempt must respect:
 
 - The dither quantizes small or incoherent motion into churning dots. Only a large, rigid
   silhouette change reads through a 2px screen.
@@ -252,6 +245,8 @@ must respect:
   frame reads as scenery. Even so, a second object under the bloom competed with it.
 - Every pointer-coupled motion has to be budgeted inside the fit solve (`LEAN.MAX` was), never
   leaked into `HULL_PAD`.
+- A continuous field on the table, whether it follows the pointer or rests in a corner, reads
+  as texture rather than as light. The void stays bare; the print is the only thing on it.
 
 ## Deployment
 

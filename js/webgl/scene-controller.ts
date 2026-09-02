@@ -9,13 +9,8 @@
  * the rest of the page is unaffected.
  */
 
-import { type RoseSpec, SCROLL, TABLE } from './rose-params';
+import { type RoseSpec, SCROLL } from './rose-params';
 import type { ThreeManager } from './three-manager';
-
-interface MousePos {
-  x: number;
-  y: number;
-}
 
 interface SceneControllerOptions {
   /** Reduced motion: render a single settled frame, no bloom, no rotation */
@@ -71,21 +66,11 @@ export class SceneController {
   private lastScrollY: number = 0;
   private lastScrollTime: number = 0;
 
-  // The hand: the eased pointer (viewport fraction, Y up) and how strongly it
-  // bears on the screen. It bends the dither, never the bloom; see TABLE.
-  mousePos: MousePos;
-  targetMousePos: MousePos;
-  isMouseActive: boolean;
-  private handStrength: number = 0;
-
   isAnimating: boolean;
   startTime: number;
   private lastFrameTime: number = 0;
 
-  // Mouse event handler references for cleanup
-  private mouseMoveHandler: ((e: MouseEvent) => void) | null = null;
-  private mouseEnterHandler: (() => void) | null = null;
-  private mouseLeaveHandler: (() => void) | null = null;
+  // Event handler reference for cleanup
   private scrollHandler: (() => void) | null = null;
 
   // Visibility change handler for background tab optimization
@@ -96,14 +81,9 @@ export class SceneController {
     this.threeManager = threeManager;
     this.staticMode = options.staticMode ?? false;
 
-    this.mousePos = { x: 0.5, y: 0.5 };
-    this.targetMousePos = { x: 0.5, y: 0.5 };
-    this.isMouseActive = false;
-
     this.isAnimating = false;
     this.startTime = Date.now();
 
-    this.setupMouseTracking();
     this.setupScrollTracking();
     this.setupVisibilityHandling();
 
@@ -139,30 +119,6 @@ export class SceneController {
     this.dispatchRoseChange(this.threeManager.getRoseSpec(), 'init', true);
     // On mobile the loop may already have gone to sleep waiting for this.
     this.wake();
-  }
-
-  /**
-   * Set up mouse tracking (the hand's field on the table)
-   */
-  setupMouseTracking(): void {
-    if (this.threeManager.isMobile || this.staticMode) return;
-
-    this.mouseMoveHandler = (e: MouseEvent): void => {
-      this.targetMousePos.x = e.clientX / window.innerWidth;
-      this.targetMousePos.y = 1.0 - e.clientY / window.innerHeight;
-      this.isMouseActive = true;
-    };
-
-    this.mouseEnterHandler = () => {
-      this.isMouseActive = true;
-    };
-    this.mouseLeaveHandler = () => {
-      this.isMouseActive = false;
-    };
-
-    window.addEventListener('mousemove', this.mouseMoveHandler, { passive: true });
-    document.addEventListener('mouseenter', this.mouseEnterHandler, { passive: true });
-    document.addEventListener('mouseleave', this.mouseLeaveHandler, { passive: true });
   }
 
   /**
@@ -311,19 +267,6 @@ export class SceneController {
       this.threeManager.setPrecession((now - this.startTime) / 1000);
     }
 
-    // The hand: the field trails the pointer and fades in and out as it
-    // enters and leaves the window. Desktop only -- there is no pointer on
-    // mobile, and under reduced motion tracking was never armed, so the
-    // strength rests at 0 in both and the uniform is never touched.
-    if (!this.threeManager.isMobile && !this.staticMode) {
-      const k = 1 - Math.exp(-dt / TABLE.HAND_TAU_S);
-      this.mousePos.x += (this.targetMousePos.x - this.mousePos.x) * k;
-      this.mousePos.y += (this.targetMousePos.y - this.mousePos.y) * k;
-      const strengthTarget = this.isMouseActive ? 1 : 0;
-      this.handStrength += (strengthTarget - this.handStrength) * (1 - Math.exp(-dt / TABLE.HAND_FADE_TAU_S));
-      this.threeManager.setHand(this.mousePos.x, this.mousePos.y, this.handStrength);
-    }
-
     this.threeManager.updateTime((now - this.startTime) / 1000);
 
     this.threeManager.render();
@@ -385,15 +328,6 @@ export class SceneController {
   dispose(): void {
     this.stop();
 
-    if (this.mouseMoveHandler) {
-      window.removeEventListener('mousemove', this.mouseMoveHandler);
-    }
-    if (this.mouseEnterHandler) {
-      document.removeEventListener('mouseenter', this.mouseEnterHandler);
-    }
-    if (this.mouseLeaveHandler) {
-      document.removeEventListener('mouseleave', this.mouseLeaveHandler);
-    }
     if (this.scrollHandler) {
       window.removeEventListener('scroll', this.scrollHandler);
     }
