@@ -1,22 +1,29 @@
 /**
- * Ordered Bayer 8x8 Dither Shader
+ * Threshold-screen dither shader
  * Quantizes the low-res scene render to flat spot inks on void: luma (.r)
- * thresholds against the Bayer matrix, and the plate index (.g, written by
- * the rose shader as plate/15) selects which ink a lit dot prints in. Every
+ * thresholds against a tiled screen texture, and the plate index (.g, written
+ * by the rose shader as plate/15) selects which ink a lit dot prints in. Every
  * output pixel is void or exactly ONE flat ink -- the invariant only holds
  * while the scene target stays NearestFilter/8-bit with no MSAA, so blended
  * .g values can never reach the decode.
- * The Bayer matrix lives in an 8x8 DataTexture (Nearest + Repeat) so the
- * threshold lookup works identically on WebGL1 and WebGL2.
+ *
+ * The screen is a DataTexture (Nearest + Repeat) built from the registry in
+ * screens.generated.ts, which scripts/make-screen.mjs writes: the ordered
+ * Bayer 8x8 the plate has always been printed through, plus the alternatives
+ * of the screen study. u_screenSize is its side so the tiling divides by the
+ * right number whatever screen is loaded.
  */
 
 import * as THREE from 'three';
 import { INK_CRIMSON, INK_MADDER, INK_ROSE, INK_SAGE } from '../rose-params';
+import { SCREENS, type ScreenName } from './screens.generated';
 
 export const ditherShader = {
   uniforms: {
     tScene: { value: null as THREE.Texture | null },
     tBayer: { value: null as THREE.Texture | null },
+    /** Cells per side of the screen tile; set alongside tBayer by ThreeManager. */
+    u_screenSize: { value: 8.0 },
     u_lowResolution: { value: new THREE.Vector2(1, 1) },
     u_boneColor: { value: new THREE.Vector3(0.953, 0.941, 0.91) },
     u_voidColor: { value: new THREE.Vector3(0.024, 0.027, 0.031) },
@@ -63,6 +70,7 @@ export const ditherShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tScene;
     uniform sampler2D tBayer;
+    uniform float u_screenSize;
     uniform vec2 u_lowResolution;
     uniform vec3 u_boneColor;
     uniform vec3 u_voidColor;
@@ -102,8 +110,8 @@ export const ditherShader = {
       ink = mix(ink, u_ink3, step(2.5, idx));
       ink = mix(ink, u_boneColor, step(3.5, idx));
 
-      // Each low-res texel maps to exactly one Bayer cell (Repeat wrapping tiles it)
-      float threshold = texture2D(tBayer, (vUv * u_lowResolution) / 8.0).r;
+      // Each low-res texel maps to exactly one screen cell (Repeat wrapping tiles it)
+      float threshold = texture2D(tBayer, (vUv * u_lowResolution) / u_screenSize).r;
 
       float on = step(threshold, luma);
       gl_FragColor = vec4(mix(u_voidColor, ink, on), 1.0);
@@ -111,30 +119,26 @@ export const ditherShader = {
   `,
 };
 
-/** 8x8 Bayer matrix as a DataTexture, values in (0, 1). */
-export function createBayerTexture(): THREE.DataTexture {
-  // Standard recursive Bayer 8x8
-  const bayer = [
-    0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30,
-    54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23,
-    61, 29, 53, 21,
-  ];
-
-  const data = new Uint8Array(64 * 4);
-  for (let i = 0; i < 64; i++) {
-    // +0.5 centers each threshold in its quantization bucket
-    const value = Math.round(((bayer[i] + 0.5) / 64) * 255);
-    data[i * 4] = value;
-    data[i * 4 + 1] = value;
-    data[i * 4 + 2] = value;
-    data[i * 4 + 3] = 255;
+/**
+ * A screen from the registry as a DataTexture, values in (0, 1). Nearest and
+ * Repeat are load-bearing: the shader relies on one texel per cell and on the
+ * tile wrapping, and on WebGL1 Repeat needs a power-of-two side, which every
+ * registered screen has.
+ */
+export function createScreenTexture(name: ScreenName): { texture: THREE.DataTexture; size: number } {
+  const { size, data } = SCREENS[name];
+  const rgba = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    rgba[i * 4] = data[i];
+    rgba[i * 4 + 1] = data[i];
+    rgba[i * 4 + 2] = data[i];
+    rgba[i * 4 + 3] = 255;
   }
-
-  const texture = new THREE.DataTexture(data, 8, 8, THREE.RGBAFormat);
+  const texture = new THREE.DataTexture(rgba, size, size, THREE.RGBAFormat);
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.needsUpdate = true;
-  return texture;
+  return { texture, size };
 }

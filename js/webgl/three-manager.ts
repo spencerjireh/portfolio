@@ -1,7 +1,8 @@
 /**
  * Three.js Manager
  * Renders the sculpted rose specimen into a low-res target, then quantizes it
- * to flat spot inks on void through an ordered Bayer 8x8 dither pass.
+ * to flat spot inks on void through a threshold-screen dither pass (Bayer 8x8
+ * by default; see shaders/screens.generated.ts).
  * Two manual passes per frame -- no EffectComposer.
  *
  * The bloom arrives asynchronously from assets/rose.glb (see rose-mesh.ts). The
@@ -13,8 +14,9 @@ import * as THREE from 'three';
 import { TABLE_QUERY } from '../utils';
 import { loadRoseAsset, type RoseAsset } from './rose-mesh';
 import { FALLBACK_SPEC, gustEnvelope, POSE, PRECESS, type RoseSpec, WIND } from './rose-params';
-import { createBayerTexture, ditherShader } from './shaders/dither';
+import { createScreenTexture, ditherShader } from './shaders/dither';
 import { roseShader } from './shaders/rose';
+import { SCREENS, type ScreenName } from './shaders/screens.generated';
 
 interface ThreeManagerConfig {
   canvas: HTMLCanvasElement;
@@ -24,6 +26,9 @@ interface ThreeManagerConfig {
 // Dither cell size in CSS pixels. Fixed regardless of DPR so the stipple
 // reads identically on 1x and 3x displays.
 const DOT_SCALE = 2;
+// The screen the plate ships through. Others in the registry are the screen
+// study's candidates, swappable at runtime via setScreen (rose-probe).
+const DEFAULT_SCREEN: ScreenName = 'bayer8';
 
 const ROSE_CENTER_NDC_X = 0.691; // center of the right 62% (0.382 + 0.618/2)
 const ROSE_SHIFT_Y = 0.05; // optical center sits a touch above geometric
@@ -113,7 +118,8 @@ export class ThreeManager {
   ditherCamera: THREE.OrthographicCamera;
   ditherMaterial: THREE.ShaderMaterial;
   private ditherMesh: THREE.Mesh;
-  private bayerTexture: THREE.DataTexture;
+  private screenTexture: THREE.DataTexture;
+  private screenName: ScreenName = DEFAULT_SCREEN;
   sceneTarget: THREE.WebGLRenderTarget | null = null;
 
   // Resolves after the first dithered frame hits the canvas
@@ -213,8 +219,10 @@ export class ThreeManager {
       vertexShader: ditherShader.vertexShader,
       fragmentShader: ditherShader.fragmentShader,
     });
-    this.bayerTexture = createBayerTexture();
-    this.ditherMaterial.uniforms.tBayer.value = this.bayerTexture;
+    const screen = createScreenTexture(DEFAULT_SCREEN);
+    this.screenTexture = screen.texture;
+    this.ditherMaterial.uniforms.tBayer.value = screen.texture;
+    this.ditherMaterial.uniforms.u_screenSize.value = screen.size;
     this.ditherMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ditherMaterial);
     this.ditherScene.add(this.ditherMesh);
 
@@ -311,6 +319,27 @@ export class ThreeManager {
     if (uniform.value === next) return false;
     uniform.value = next;
     return true;
+  }
+
+  /**
+   * Print the plate through a different screen. Disposes the outgoing texture
+   * rather than leaking one per swap. Returns whether anything changed, so a
+   * demand-rendered loop can skip the repaint. Used by rose-probe for the
+   * screen study; the shipped default is DEFAULT_SCREEN.
+   */
+  setScreen(name: ScreenName): boolean {
+    if (name === this.screenName || !(name in SCREENS)) return false;
+    const screen = createScreenTexture(name);
+    this.screenTexture.dispose();
+    this.screenTexture = screen.texture;
+    this.screenName = name;
+    this.ditherMaterial.uniforms.tBayer.value = screen.texture;
+    this.ditherMaterial.uniforms.u_screenSize.value = screen.size;
+    return true;
+  }
+
+  getScreen(): ScreenName {
+    return this.screenName;
   }
 
   getPrintDensity(): number {
@@ -564,7 +593,7 @@ export class ThreeManager {
     this.plateLUT?.dispose();
     this.ditherMesh.geometry.dispose();
     this.ditherMaterial.dispose();
-    this.bayerTexture.dispose();
+    this.screenTexture.dispose();
     this.sceneTarget?.dispose();
 
     this.resizeObserver.disconnect();

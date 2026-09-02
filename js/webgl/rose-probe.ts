@@ -21,17 +21,22 @@
  *   __rose.sweep('u_toneWhite', 0.3, 0.8, 6)
  *   __rose.set('u_creaseDepth', 0.5)
  *   __rose.plate(12, 1)                      // petal 12 -> madder
+ *   __rose.screen('cluster8')                // print through another screen
+ *   __rose.freeze(0.9); __rose.resume()      // hold a pose for a capture
  */
 
 import type * as THREE from 'three';
+import type { SceneController } from './scene-controller';
 import { DEBUG_CHANNEL } from './shaders/rose';
+import { SCREENS, type ScreenName } from './shaders/screens.generated';
 import type { ThreeManager } from './three-manager';
 
 // Canonical order; see rose-params.ts. An unlisted plate is DROPPED from the
 // stats below rather than reported, so a missing name here makes that ink's
 // area silently vanish from every measurement.
 const PLATE_NAMES = ['rose', 'madder', 'sage', 'crimson', 'bone'];
-const BINS = 64; // one per Bayer threshold, so a bin IS a reachable dot density
+// One histogram bin per reachable dot density, capped so the sparkline fits.
+const MAX_BINS = 64;
 const BLOCKS = ' ▁▂▃▄▅▆▇█';
 
 interface PlateStats {
@@ -69,7 +74,7 @@ function findUniform(tm: ThreeManager, name: string): THREE.IUniform | null {
   return tm.roseMaterial.uniforms[name] ?? tm.ditherMaterial.uniforms[name] ?? null;
 }
 
-export function installRoseProbe(tm: ThreeManager): void {
+export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
   const read = (): { data: Uint8Array; width: number; height: number } | null => {
     const target = tm.sceneTarget;
     if (!target) return null;
@@ -85,6 +90,8 @@ export function installRoseProbe(tm: ThreeManager): void {
     if (!frame) return null;
     const { data, width, height } = frame;
 
+    const levels = SCREENS[tm.getScreen()].size ** 2;
+    const BINS = Math.min(MAX_BINS, levels);
     const histogram = new Array(BINS).fill(0);
     const perPlate: number[][] = PLATE_NAMES.map(() => []);
     const debugValues: number[] = [];
@@ -149,7 +156,7 @@ export function installRoseProbe(tm: ThreeManager): void {
         'font-weight:bold',
       );
       console.log(`  tone  ${sparkline(histogram)}`);
-      console.log(`        0${' '.repeat(BINS - 2)}1   (${BINS} bins, one per Bayer threshold)`);
+      console.log(`        0${' '.repeat(BINS - 2)}1   (${BINS} bins over ${levels} screen levels)`);
       console.table(
         plates.map((p) => ({
           plate: p.name,
@@ -207,6 +214,36 @@ export function installRoseProbe(tm: ThreeManager): void {
     measure,
 
     /**
+     * Print through another screen from the registry, or list them. The
+     * default ships; the rest are the screen study's candidates.
+     */
+    screen(name?: ScreenName): void {
+      const names = Object.keys(SCREENS) as ScreenName[];
+      if (!name) {
+        console.log(`[rose] screen: ${tm.getScreen()}  (available: ${names.join(', ')})`);
+        return;
+      }
+      if (!names.includes(name)) {
+        console.warn(`[rose] no screen named ${name}; try ${names.join(', ')}`);
+        return;
+      }
+      tm.setScreen(name);
+      tm.render();
+    },
+
+    /** Stop the loop and hold one pose, so captures are comparable. */
+    freeze(rad = 0): void {
+      sc.stop();
+      tm.setRotation(rad);
+      tm.render();
+    },
+
+    /** Let the loop run again after freeze(). */
+    resume(): void {
+      sc.start();
+    },
+
+    /**
      * Step a uniform and measure at each stop. This is what replaces solving a
      * threshold off a CDF by hand -- read the table, pick the value.
      */
@@ -248,6 +285,8 @@ export function installRoseProbe(tm: ThreeManager): void {
           '  __rose.get(name)',
           '  __rose.sweep(name, from, to, steps)  step a uniform, measure each stop',
           '  __rose.plate(petal, plate)           0 rose, 1 madder, 2 sage, 3 bone',
+          '  __rose.screen(name?)                 print through another screen; no arg lists them',
+          '  __rose.freeze(rad?) / __rose.resume() hold one pose for a capture',
           '',
           'To re-solve the tone window: __rose.debug(1); __rose.measure()',
           'then set u_toneBlack / u_toneWhite to the reported P2 / P98.',

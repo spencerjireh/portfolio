@@ -39,7 +39,7 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
     // Print-tuning instrument; the dynamic import keeps it out of the
     // production bundle entirely rather than merely unreachable.
     if (import.meta.env.DEV) {
-      import('./rose-probe').then(({ installRoseProbe }) => installRoseProbe(threeManager));
+      import('./rose-probe').then(({ installRoseProbe }) => installRoseProbe(threeManager, sceneController));
     }
 
     return {
