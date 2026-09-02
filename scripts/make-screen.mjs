@@ -19,8 +19,9 @@
  * top, so both artifacts show the same tile the same way up.
  *
  * Threshold byte for a cell of rank r in a screen of M levels is
- * round(((r + 0.5) / M) * 255) -- centred in its quantization bucket, the
- * same mapping the runtime has always used.
+ * round(((r + 0.5) / M) * 255), floored at 1 -- centred in its quantization
+ * bucket, the same mapping the runtime has always used, and never 0, which
+ * would print the bare void.
  */
 
 import { writeFileSync } from 'node:fs';
@@ -213,7 +214,10 @@ function assertPermutation(name, ranks) {
 
 function thresholds(ranks) {
   const M = ranks.length;
-  return ranks.map((r) => Math.round(((r + 0.5) / M) * 255));
+  // Floor of 1: a threshold byte of 0 would let a bare void cell (luma 0) pass
+  // `step(threshold, luma)` and print in the first plate ink. Only screens
+  // with more than 255 levels ever round that low.
+  return ranks.map((r) => Math.max(1, Math.round(((r + 0.5) / M) * 255)));
 }
 
 const SCREENS = [
