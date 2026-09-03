@@ -16,6 +16,11 @@
        the two roman weights are on the critical path, the italics are not. -->
   <link rel="preload" href="/fonts/sorts-mill-goudy-regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/courier-prime-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- The screen the type dissolves through (css/components.css, --dither-screen).
+       A prefetch, not a preload: nothing on first paint uses it, so a preload
+       would only warn about going unused, but the first strike should not wait
+       on a fetch. crossorigin because a CSS mask image is fetched CORS-mode. -->
+  <link rel="prefetch" href="/screen-noise64.png" as="image" crossorigin>
 </head>
 <body>
   <!-- The press table: the rose plate is printed here, behind the sheet -->

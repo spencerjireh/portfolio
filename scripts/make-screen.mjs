@@ -9,9 +9,16 @@
  * tile the legend's type dissolves through, so the two artifacts can no longer
  * drift apart by hand.
  *
- *   node scripts/make-screen.mjs                 # regenerate the registry
- *   node scripts/make-screen.mjs css <name>      # print the CSS tile for an ordered screen
- *   node scripts/make-screen.mjs list            # names and level counts
+ *   node scripts/make-screen.mjs                 # regenerate the registry (SHIPPED screens only)
+ *   node scripts/make-screen.mjs css <name>      # print the CSS tile: --dither-screen and --dither-tile
+ *   node scripts/make-screen.mjs list            # names, level counts, which ones ship
+ *
+ * The CSS tile is an SVG data URI of 2px rects for an ordered screen, and for
+ * a stochastic one an 8-bit greyscale PNG written to public/screen-<name>.png
+ * (a base64 PNG in the stylesheet cost 8KB gzipped on the render-blocking
+ * path; a file is fetched off it and cached). Either way the greys are the
+ * same threshold bytes the shader samples, so the legend's type and the plate
+ * dissolve through one screen.
  *
  * Orientation. Matrices below are written in TEXTURE order: the first row is
  * row 0 of the DataTexture, which sits at v = 0, the BOTTOM of the tile on
@@ -27,11 +34,15 @@
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 
 /** Dither cell size in CSS pixels. Must match DOT_SCALE in three-manager.ts. */
 const DOT_SCALE = 2;
 
-const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'js', 'webgl', 'shaders', 'screens.generated.ts');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = join(ROOT, 'js', 'webgl', 'shaders', 'screens.generated.ts');
+/** Where a stochastic screen's CSS tile is written; served at /screen-<name>.png. */
+const PUBLIC = join(ROOT, 'public');
 
 // ---------------------------------------------------------------------------
 // Ordered screens
@@ -231,9 +242,16 @@ const SCREENS = [
 
 for (const s of SCREENS) assertPermutation(s.name, s.ranks);
 
+/**
+ * What the registry ships. The rest stay defined here so any candidate of the
+ * screen study can be regrown with one edit to this list.
+ */
+const SHIPPED = ['bayer8', 'noise64'];
+
 function emitRegistry() {
-  const names = SCREENS.map((s) => `'${s.name}'`).join(' | ');
-  const entries = SCREENS.map((s) => {
+  const shipped = SCREENS.filter((s) => SHIPPED.includes(s.name));
+  const names = shipped.map((s) => `'${s.name}'`).join(' | ');
+  const entries = shipped.map((s) => {
     const bytes = thresholds(s.ranks);
     const data =
       s.size <= 8
@@ -265,32 +283,102 @@ ${entries.join('\n')}
 `;
 }
 
+// ---------------------------------------------------------------------------
+// CSS tile
+// ---------------------------------------------------------------------------
+
+const CRC_TABLE = new Uint32Array(256).map((_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+
+/** 8-bit greyscale PNG of a square tile; `rows` is top row first. */
+function greyPng(size, rows) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 0; // greyscale
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const raw = Buffer.alloc(size * (size + 1));
+  rows.forEach((row, y) => {
+    raw[y * (size + 1)] = 0; // filter: none
+    Buffer.from(row).copy(raw, y * (size + 1) + 1);
+  });
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw, { level: 9 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 function emitCss(name) {
   const s = SCREENS.find((x) => x.name === name);
   if (!s) throw new Error(`no screen named ${name}`);
-  if (s.size > 8) throw new Error(`${name} is stochastic; the CSS tile stays on an ordered screen`);
   const bytes = thresholds(s.ranks);
   const tile = s.size * DOT_SCALE;
+  // Rows top first: SVG y = 0 and PNG row 0 are the top; texture row 0 is the bottom.
+  const rowsTopFirst = [];
+  for (let y = 0; y < s.size; y++) {
+    const row = s.size - 1 - y;
+    rowsTopFirst.push(bytes.slice(row * s.size, (row + 1) * s.size));
+  }
+  const tail = `\n--dither-tile: ${tile}px;`;
+  if (s.size > 8) {
+    // A stochastic screen has no stepped SVG form; a greyscale PNG carries the
+    // same bytes. Authored at its FINAL size, each cell DOT_SCALE px square:
+    // a mask image is scaled with bilinear filtering, so a cell-resolution
+    // tile stretched by mask-size would smear the thresholds into gradients.
+    const up = rowsTopFirst.flatMap((row) => {
+      const wide = row.flatMap((v) => Array(DOT_SCALE).fill(v));
+      return Array(DOT_SCALE).fill(wide);
+    });
+    const file = `screen-${s.name}.png`;
+    writeFileSync(join(PUBLIC, file), greyPng(tile, up));
+    return `--dither-screen: url("/${file}");${tail}\n/* wrote public/${file} */`;
+  }
   const rects = [];
   for (let y = 0; y < s.size; y++) {
-    const row = s.size - 1 - y; // SVG y = 0 is the top; texture row 0 is the bottom
     for (let x = 0; x < s.size; x++) {
-      const hex = bytes[row * s.size + x].toString(16).padStart(2, '0');
+      const hex = rowsTopFirst[y][x].toString(16).padStart(2, '0');
       rects.push(
         `%3Crect x='${x * DOT_SCALE}' y='${y * DOT_SCALE}' width='${DOT_SCALE}' height='${DOT_SCALE}' fill='%23${hex}${hex}${hex}'/%3E`,
       );
     }
   }
   const svg = `%3Csvg xmlns='http://www.w3.org/2000/svg' width='${tile}' height='${tile}' shape-rendering='crispEdges'%3E${rects.join('')}%3C/svg%3E`;
-  return `--bayer-screen: url("data:image/svg+xml,${svg}");\n/* mask-size for this tile: ${tile}px ${tile}px */`;
+  return `--dither-screen: url("data:image/svg+xml,${svg}");${tail}`;
 }
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === 'css') {
   process.stdout.write(`${emitCss(arg)}\n`);
 } else if (cmd === 'list') {
-  for (const s of SCREENS)
-    console.log(`${s.name.padEnd(9)} ${String(s.size).padStart(2)}x${s.size}  ${s.ranks.length} levels  ${s.note}`);
+  for (const s of SCREENS) {
+    const ships = SHIPPED.includes(s.name) ? 'ships' : '     ';
+    console.log(
+      `${s.name.padEnd(9)} ${String(s.size).padStart(2)}x${s.size}  ${String(s.ranks.length).padStart(4)} levels  ${ships}  ${s.note}`,
+    );
+  }
 } else {
   writeFileSync(OUT, emitRegistry());
   console.log(`wrote ${OUT}`);

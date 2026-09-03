@@ -5,7 +5,7 @@
  * chromolithograph separation. This shader does NOT output colour -- it writes a
  * G-buffer that the dither pass resolves into flat spot inks:
  *
- *   .r  tone, thresholded against the Bayer screen
+ *   .r  tone, thresholded against the dither pass's screen
  *   .g  plate index as index/15
  *   .b  debug channel, selected by u_debugChannel (0 in production)
  *   .a  coverage, 1 wherever the bloom is
@@ -86,7 +86,7 @@ export const roseShader = {
     // is still forbidden -- a true hole reads as void, not shadow.
     u_shadowFloor: { value: 0.2 },
     // Densest printable band, deliberately under 1.0. At exactly 1.0 every
-    // Bayer cell passes and the majority plate prints as flat unbroken ink --
+    // screen cell passes and the majority plate prints as flat unbroken ink --
     // the largest region of the bloom loses its halftone.
     u_highlightDensity: { value: 0.88 },
 
@@ -115,7 +115,7 @@ export const roseShader = {
     // occlusion, base shade): clip fractions balanced with a bias toward
     // keeping form in the lit petals.
     u_toneBlack: { value: 0.02 },
-    u_toneWhite: { value: 0.6 },
+    u_toneWhite: { value: 0.64 },
     u_toneGamma: { value: 0.9 },
 
     // Engraved outline: near-silhouette darkening, applied last so it draws thin
@@ -354,11 +354,12 @@ export const roseShader = {
     uniform float u_debugChannel;
 
     // Interleaved gradient noise. This is the ordered screen the PLATE decision
-    // is thresholded against, and it must not share a phase with the Bayer
-    // matrix the dither pass thresholds TONE against -- on a shared phase the
-    // ink boundary locks to the dot lattice and prints as a hard seam instead of
-    // two inks interleaving. IGN is decorrelated from Bayer by construction and
-    // needs no texture.
+    // is thresholded against, and it must not share a phase with the screen
+    // the dither pass thresholds TONE against -- on a shared phase the ink
+    // boundary locks to the dot lattice and prints as a hard seam instead of
+    // two inks interleaving. IGN is decorrelated from any tiled screen by
+    // construction (it was chosen against the Bayer 8x8 and holds against the
+    // blue-noise tile) and needs no texture.
     float ign(vec2 p) {
       return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
     }

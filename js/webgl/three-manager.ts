@@ -1,8 +1,8 @@
 /**
  * Three.js Manager
  * Renders the sculpted rose specimen into a low-res target, then quantizes it
- * to flat spot inks on void through a threshold-screen dither pass (Bayer 8x8
- * by default; see shaders/screens.generated.ts).
+ * to flat spot inks on void through a threshold-screen dither pass (a 64x64
+ * blue-noise stipple by default; see shaders/screens.generated.ts).
  * Two manual passes per frame -- no EffectComposer.
  *
  * The bloom arrives asynchronously from assets/rose.glb (see rose-mesh.ts). The
@@ -26,9 +26,11 @@ interface ThreeManagerConfig {
 // Dither cell size in CSS pixels. Fixed regardless of DPR so the stipple
 // reads identically on 1x and 3x displays.
 const DOT_SCALE = 2;
-// The screen the plate ships through. Others in the registry are the screen
-// study's candidates, swappable at runtime via setScreen (rose-probe).
-const DEFAULT_SCREEN: ScreenName = 'bayer8';
+// The screen the plate ships through: blue noise, chosen in the 2026-09-03
+// screen study over Bayer, clustered-dot and line screens for the legibility of
+// the silhouette and the wedge. bayer8 stays registered as the baseline;
+// setScreen (rose-probe) swaps at runtime.
+const DEFAULT_SCREEN: ScreenName = 'noise64';
 
 const ROSE_CENTER_NDC_X = 0.691; // center of the right 62% (0.382 + 0.618/2)
 const ROSE_SHIFT_Y = 0.05; // optical center sits a touch above geometric
@@ -172,7 +174,7 @@ export class ThreeManager {
     // No background, and a zero clear alpha, so the scene target clears to
     // (0,0,0,0). The rose writes a=1, which makes .a an exact coverage mask for
     // the probe's readback. Output is unchanged: the dither pass reads only .r,
-    // and an uncovered texel has luma 0, which never passes a Bayer threshold.
+    // and an uncovered texel has luma 0, which never passes a screen threshold.
     this.roseScene.background = null;
     this.renderer.setClearAlpha(0);
     // A long lens, not a wide one. At 35mm-equivalent from 3 units the near
@@ -221,7 +223,7 @@ export class ThreeManager {
     });
     const screen = createScreenTexture(DEFAULT_SCREEN);
     this.screenTexture = screen.texture;
-    this.ditherMaterial.uniforms.tBayer.value = screen.texture;
+    this.ditherMaterial.uniforms.tScreen.value = screen.texture;
     this.ditherMaterial.uniforms.u_screenSize.value = screen.size;
     this.ditherMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ditherMaterial);
     this.ditherScene.add(this.ditherMesh);
@@ -333,7 +335,7 @@ export class ThreeManager {
     this.screenTexture.dispose();
     this.screenTexture = screen.texture;
     this.screenName = name;
-    this.ditherMaterial.uniforms.tBayer.value = screen.texture;
+    this.ditherMaterial.uniforms.tScreen.value = screen.texture;
     this.ditherMaterial.uniforms.u_screenSize.value = screen.size;
     return true;
   }

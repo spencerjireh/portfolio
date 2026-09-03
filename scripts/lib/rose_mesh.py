@@ -401,9 +401,11 @@ def quantize_ao(ao, bits=6):
     """
     Pack occlusion into a uint8 at `bits` of real precision.
 
-    Six bits is 64 levels, exactly one per threshold of the 8x8 Bayer screen --
-    finer cannot print, and dropping the low bits roughly halves what the new
-    byte plane costs after meshopt.
+    Six bits is 64 levels. The print's screen resolves at most 256 tone levels
+    (one byte; it was 64 under the original Bayer 8x8), and occlusion is one
+    term among several before the tone window, so 64 steps are below what the
+    print can show. Dropping the low bits roughly halves what the new byte
+    plane costs after meshopt.
 
     OCCLUSION, not openness, so that 0 means "unoccluded" and therefore means
     "no effect". Every _ROSE.w written before this existed is zero, so a stale

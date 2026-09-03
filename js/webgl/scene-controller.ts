@@ -30,14 +30,22 @@ export interface RoseChangeDetail {
 
 const BLOOM_IN_DURATION = 2.6; // furled bud to open flower, seconds
 /**
- * Time constant for the plate coming off the table and going back on. ~0.16s
- * settles visually in a bit under half a second, which is slow enough to read
- * as the ink thinning out and fast enough that it never lags the legend's own
- * 420ms rise.
+ * Time constant for the plate coming off the table and going back on. With
+ * the 2% snap below, 0.13s puts a bare table at about half a second: slow
+ * enough to read as the ink thinning out, fast enough that the last dust is
+ * gone before the legend's type (readable at ~330ms) has been read.
  */
-const DENSITY_TAU_S = 0.16;
-/** Below this the plate is bare and the ease can stop asking for frames. */
-const DENSITY_EPSILON = 0.002;
+const DENSITY_TAU_S = 0.13;
+/**
+ * Below this the plate is bare and the ease snaps to its target. Not smaller,
+ * because an exponential ease never quite arrives: the blue-noise screen's
+ * lowest threshold is 1/255, so even at 1% ink the densest cells still light
+ * one in a few hundred, a speckle that hung under the legend's type well after
+ * it was readable. At 2% the snap removes a scatter of dots the eye reads as
+ * the last of the ink going, not as a blink; on the way back it adds the last
+ * 2% to a full print, which is invisible.
+ */
+const DENSITY_EPSILON = 0.02;
 // One revolution every ~4 minutes: ambient drift you sense rather than
 // watch; scroll boost stays the one kinetic moment
 const ROTATION_SPEED = 0.025; // rad/s

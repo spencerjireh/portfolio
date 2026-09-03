@@ -8,10 +8,11 @@
  * .g values can never reach the decode.
  *
  * The screen is a DataTexture (Nearest + Repeat) built from the registry in
- * screens.generated.ts, which scripts/make-screen.mjs writes: the ordered
- * Bayer 8x8 the plate has always been printed through, plus the alternatives
- * of the screen study. u_screenSize is its side so the tiling divides by the
- * right number whatever screen is loaded.
+ * screens.generated.ts, which scripts/make-screen.mjs writes. The plate ships
+ * through a 64x64 blue-noise stipple (the tone reads as mezzotint grain rather
+ * than a grid); the Bayer 8x8 it was printed through before stays registered
+ * as the baseline. u_screenSize is the tile's side so the tiling divides by
+ * the right number whatever screen is loaded.
  */
 
 import * as THREE from 'three';
@@ -21,8 +22,8 @@ import { SCREENS, type ScreenName } from './screens.generated';
 export const ditherShader = {
   uniforms: {
     tScene: { value: null as THREE.Texture | null },
-    tBayer: { value: null as THREE.Texture | null },
-    /** Cells per side of the screen tile; set alongside tBayer by ThreeManager. */
+    tScreen: { value: null as THREE.Texture | null },
+    /** Cells per side of the screen tile; set alongside tScreen by ThreeManager. */
     u_screenSize: { value: 8.0 },
     u_lowResolution: { value: new THREE.Vector2(1, 1) },
     u_boneColor: { value: new THREE.Vector3(0.953, 0.941, 0.91) },
@@ -40,7 +41,7 @@ export const ditherShader = {
     u_voidRect: { value: new THREE.Vector4(-1, -1, -1, -1) },
     /**
      * How much ink the plate is carrying, in [0, 1]. Multiplies luma before the
-     * Bayer threshold, so the print thins out into sparser and sparser dots and
+     * screen threshold, so the print thins out into sparser and sparser dots and
      * then stops — the plate being taken off the table when a record is set in
      * its place (js/webgl/plate-restrike.ts).
      *
@@ -69,7 +70,7 @@ export const ditherShader = {
 
   fragmentShader: /* glsl */ `
     uniform sampler2D tScene;
-    uniform sampler2D tBayer;
+    uniform sampler2D tScreen;
     uniform float u_screenSize;
     uniform vec2 u_lowResolution;
     uniform vec3 u_boneColor;
@@ -87,7 +88,7 @@ export const ditherShader = {
     void main() {
       vec4 scene = texture2D(tScene, vUv);
       // Ink first, so everything below screens against what the plate is
-      // actually carrying. At 0 nothing clears the Bayer threshold and the
+      // actually carrying. At 0 nothing clears the screen's threshold and the
       // table is bare.
       float luma = scene.r * u_printDensity;
 
@@ -111,7 +112,7 @@ export const ditherShader = {
       ink = mix(ink, u_boneColor, step(3.5, idx));
 
       // Each low-res texel maps to exactly one screen cell (Repeat wrapping tiles it)
-      float threshold = texture2D(tBayer, (vUv * u_lowResolution) / u_screenSize).r;
+      float threshold = texture2D(tScreen, (vUv * u_lowResolution) / u_screenSize).r;
 
       float on = step(threshold, luma);
       gl_FragColor = vec4(mix(u_voidColor, ink, on), 1.0);

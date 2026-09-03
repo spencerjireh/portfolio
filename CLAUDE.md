@@ -65,7 +65,7 @@ sixth; once the sheet is up, swapping between rows is immediate. Moving onto the
 the settle, so a peek can be read.
 
 **Everything on the table arrives and leaves through the screen.** Records dissolve into each
-other through the same 8x8 Bayer matrix the rose is printed with, at the same 2px cell — see
+other through the same blue-noise screen the rose is printed with, at the same 2px cell — see
 "The dissolve" in `components.css`. No slide and no fade: print is not moved into position, it
 is struck. Three states, all driven by one animated property (`--dither-ink`) with everything
 else derived from it so the type, the running head and the catchword cannot drift apart:
@@ -185,8 +185,8 @@ the fourth; it is set in ink by choice, so red is now reserved for the chat and 
 - Square corners; `--border-radius-*` are all 0 except `--border-radius-full`.
 
 **Micro-strikes.** A compact mark's inversion is a strike, not a switch: the ink block resolves
-through the same 8x8 screen the records dissolve through. The block is a `::before` masked by
-`--bayer-screen` (now on `:root`, so records and marks share one screen) and driven by the
+through the same screen the records dissolve through. The block is a `::before` masked by
+`--dither-screen` (on `:root`, so records and marks share one screen) and driven by the
 registered `--mark-ink` — which MUST keep `inherits: true`, because a non-inheriting registered
 property never reaches a pseudo-element. `mask-composite: add` cannot reach zero coverage, so
 `opacity: calc(var(--mark-ink) * 3)` finishes the job. The whole thing is fenced in
@@ -210,17 +210,25 @@ the top of each shader.
 `u_voidRect` fades the rose to void under the only type set on the table (the plate caption), so
 it stays legible without a DOM backing. `ThreeManager.updateVoidRect` measures it.
 
-`u_printDensity` multiplies luma *before* the Bayer threshold, so the print thins into sparser
-dots and then stops — the plate coming off the table when a record takes its place. It is a
+`u_printDensity` multiplies luma *before* the screen threshold, so the print thins into sparser
+grain and then stops — the plate coming off the table when a record takes its place. It is a
 screen, not a fade: at 0.4 the bloom is still fully drawn, just carrying less ink, so the dither
 structure survives all the way down. An opacity ramp on the canvas would instead cross-fade the
 two-tone print through tones that are not in the palette. Eased in `SceneController.update` so
 it rides the loop that is already running, and the mobile demand-render sleep now waits on it —
 otherwise the loop dozes off mid-fade and leaves the print half-inked.
 
-The CSS dissolve screens the legend's *type* through the same 8x8 matrix, authored as an SVG
-data URI in `components.css`. The two cannot generate each other (one is a `DataTexture`, one a
-data URI), so they are kept in step by hand — `shaders/dither.ts` is the source of truth.
+**The screen.** The plate is printed through a 64x64 blue-noise stipple (`noise64`), chosen in
+the 2026-09-03 screen study over the original Bayer 8x8, clustered-dot halftones and line
+screens: it reads as mezzotint grain rather than a grid, and the silhouette and the crimson
+wedge stay most legible through it. `scripts/make-screen.mjs` is the single source of truth. It
+writes `js/webgl/shaders/screens.generated.ts` (the shipped screens; the study's candidates
+stay defined in the script and are regrown by adding a name to `SHIPPED`) and prints the CSS
+tile (`node scripts/make-screen.mjs css noise64`) that `components.css` carries as
+`--dither-screen`/`--dither-tile`, so the legend's *type* and the plate dissolve through the
+same bytes. The tile is a greyscale PNG data URI for a stochastic screen and an SVG of 2px rects
+for an ordered one; both must be authored at cell resolution and scaled by `--dither-tile`.
+The dev probe swaps screens at runtime (`__rose.screen('bayer8')`).
 
 ### What the pointer does not do (struck 2026-08-25 and 2026-09-03)
 

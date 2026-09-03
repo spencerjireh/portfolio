@@ -15,8 +15,8 @@ have to guess what it's unhappy about.
 Worth understanding, because every rule below follows from it.
 
 The bloom is printed, not shaded. The renderer draws your mesh into a low-resolution buffer
-and then quantizes it with an ordered 8×8 Bayer screen into **flat spot inks on a near-black
-void**. There is no gray. Every pixel on screen is either void or exactly one of five inks:
+and then quantizes it through a blue-noise stipple screen (a 64×64 threshold tile at a 2px
+cell; see `scripts/make-screen.mjs`) into **flat spot inks on a near-black void**. There is no gray. Every pixel on screen is either void or exactly one of five inks:
 
 **This table is canonical.** The index order is restated in seven places that cannot share a
 constant across the Python/JS/GLSL boundary — `js/webgl/rose-params.ts`, `shaders/dither.ts`,
@@ -34,7 +34,7 @@ out-of-range plate degrades to.
 | 4 | bone | `#F3F0E8` | the majority plate, ~70% of printed area |
 
 **Each petal prints in one flat ink, edge to edge, plus the wedge.** Shading within a petal
-comes entirely from dot density — how many Bayer cells pass the threshold. This is how a
+comes entirely from dot density — how many screen cells pass the threshold. This is how a
 chromolithograph stone works, and it is why the mesh has to be built the way it is: the
 renderer needs to know which petal every pixel belongs to, and that comes from your mesh's
 topology.
@@ -181,9 +181,10 @@ The bake checks all of these.
 
 **Sculpt broad simple forms and hard folds. Do not sculpt micro-detail.**
 
-This is the rule most likely to cost you a week if ignored. Four flat inks through an ordered
-dither is a brutal low-pass filter: fine surface texture, subtle veining, and gentle
-undulations do not become "detail," they become **noise**. What survives at 400 dots across is
+This is the rule most likely to cost you a week if ignored. Four flat inks through a 2px
+stipple is a brutal low-pass filter: fine surface texture, subtle veining, and gentle
+undulations do not become "detail," they become **noise** indistinguishable from the grain.
+What survives at 400 dots across is
 
 - silhouette,
 - petal overlap and occlusion,
