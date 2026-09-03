@@ -24,89 +24,90 @@ Portfolio website built with vanilla TypeScript, Vite, and Three.js. No frontend
 and deliberately so: the page is one document with one WebGL canvas, so a framework would add
 a runtime without removing any work. Do not propose migrating to one.
 
-### The single sheet
+### The atlas spread
 
-The whole site is one leaf of bone paper laid on a dark press table, with the dithered rose
-printed on the table beside it. There are no page sections and no navigation — a register runs
-down the left of the sheet (start years for the chronology, `Fig. NN` for the work), and every
-row opens a record.
+The whole site is one spread of a 1930s cloud atlas, drawn from the *International Atlas of
+Clouds and of States of the Sky* (Paris, 1930): cream paper, a bordered sky plate with the
+specimen on it, a line diagram of the same specimen beneath it with lettered callouts, and a
+caption keyed to the letters. The leaf is the verso (the text column, plain page, no border);
+the plate page is the recto. There are no page sections and no navigation: a register runs down
+the left of the leaf (start years for the chronology, `Fig. NN` for the work), and every row
+opens a record.
+
+**Why paper, why blue.** Before this (August to 2026-09-03) the site was a bone sheet on a dark
+press table, and five rounds of work tried to make the black ground look like something: pointer
+fields, a corner light, a lamp, shadows. Every one was struck by the user. The atlas gave the
+answer: the ground is paper, the picture is a figure on it, and the blue is the one colour the
+page has, confined to the plate. Do not reintroduce a dark ground or a continuous ambient field
+on the paper.
+
+**The plate page** (`<aside class="plate-page">`, `css/layout.css`) is a grid: running head
+(`Pl. I`, italic, top right), the plate figure, the diagram figure, the caption. At ≥1024px it
+stands fixed beside the leaf and the two figures share the height (1.3 : 0.7); below that it
+follows the leaf in normal flow at 4:3 each. The canvas is its **first child**, absolute inside
+it, so the figures' rects never move relative to the print and nothing is re-measured on scroll.
+The figures are empty `<figure>` boxes with 1px ink borders; the canvas paints sky and print
+inside the plate box, hairlines inside the diagram box, and paper everywhere else. The plate box
+carries a flat `--sky` background until `boot.ts` adds `is-printed` on the first frame, so it is
+never bare while three.js loads.
 
 **One markup, two presentations.** The record lives in a single block (`.detail-panel`) that
 carries three custom properties — `--panel-paper`, `--panel-ink`, `--panel-invert` — and every
-rule in `components.css` draws with those rather than with `--ink`/`--bone` directly. Flipping
-those three is what changes the presentation, so neither breakpoint has its own type stack:
+rule in `components.css` draws with those rather than with `--ink`/`--bone` directly:
 
-- **On the table (≥1024px) it is the PLATE LEGEND.** The rose is lifted off the press table and
-  the record is set in bone type in the void where the plate stood. There is no sheet under it,
-  so it carries no plate mark, and it takes the whole void rather than a card's worth of it.
-- **Below 1024px it is the second sheet**, exactly as it always was: a full bone leaf from the
-  foot behaving as a modal (body locked, focus trapped, `aria-modal`). There is no table to
-  print on down there and no hover to preview with.
+- **On the page (≥1024px) it is the PLATE LEGEND.** The plate's ink lifts, the sky and the
+  diagram erode to paper through the screen, the figure borders and caption erode with them
+  (`.plate-chrome`, driven by `body:has(.detail-panel.is-visible)`), and the record is set in
+  ink over the whole recto. Transparent paper, ink type, ink-block/paper-type inversion.
+- **Below 1024px it is the second sheet**: a full leaf from the foot behaving as a modal (body
+  locked, focus trapped, `aria-modal`), with its own plate mark.
 
-The legend's *box* spans the void but takes no pointer events — only its type does
+The legend's *box* spans the recto but takes no pointer events — only its type does
 (`pointer-events` is `none` on the panel and `auto` on the runner, header and columns). The
-words hold the reader's place; bare table does not. Without that, resting the pointer anywhere
-on the right cancels the settle and the legend can only be dismissed by returning to the leaf.
+words hold the reader's place; bare paper does not.
 
 **The plate comes off for it.** `js/webgl/plate-restrike.ts` listens for the `recordchange` event
-the panel dispatches and pulls the ink out of the rose (`u_printDensity` → 0), then puts it back
-when the table is clear. It listens rather than being called: everything three.js is behind a
-dynamic import, and the legend has to set with or without it.
+the panel dispatches and pulls the ink out of the plate (`u_printDensity` → 0), then puts it back
+when the page is clear. One value erodes the rose, the sky and the diagram, so the figure leaves
+whole. It listens rather than being called: everything three.js is behind a dynamic import, and
+the legend has to set with or without it.
 
 **Hover shows, click keeps.** On a pointer, hovering a row previews it *whether or not something
-is pinned* — an earlier version stopped previewing once anything was pinned, which left the whole
-leaf inert after the first click. The pin does not decide whether hovering works; it decides
-where the reader lands when they stop. Move away and the sheet returns to the pinned record at
-the scroll position it was left at (`pinnedScrollTop`). The manicule stays on the pinned row
-throughout, because it marks the reader's place, not whatever is currently on the sheet.
+is pinned*. The pin does not decide whether hovering works; it decides where the reader lands
+when they stop. Move away and the sheet returns to the pinned record at the scroll position it
+was left at (`pinnedScrollTop`). The manicule stays on the pinned row throughout.
 
 Opening waits out a 120ms intent delay so crossing five rows to reach the sixth sets only the
 sixth; once the sheet is up, swapping between rows is immediate. Moving onto the record cancels
 the settle, so a peek can be read.
 
-**Everything on the table arrives and leaves through the screen.** Records dissolve into each
+**Everything on the recto arrives and leaves through the screen.** Records dissolve into each
 other through the same blue-noise screen the rose is printed with, at the same 2px cell — see
-"The dissolve" in `components.css`. No slide and no fade: print is not moved into position, it
-is struck. Three states, all driven by one animated property (`--dither-ink`) with everything
-else derived from it so the type, the running head and the catchword cannot drift apart:
+"The dissolve" in `components.css`. Three states, all driven by one animated property
+(`--dither-ink`) with everything else derived from it:
 
 - **Arriving** re-forms out of the screen. **Swapping** erodes, fills at the trough, re-forms.
-- **Leaving** erodes and stops, at 280ms rather than the swap's 170 — a swap is a page turn, a
-  departure is handing the table back to the rose. The plate is told to return at the *start* of
-  that erode, so the ink coming back to the rose and the ink leaving the type are one exchange
-  rather than two events with a dead beat between them.
-- The marks (arrows, close) sit out a swap — they are the sheet's furniture and stay usable
-  while the record turns over — but fade on a departure, where there is no sheet left to belong to.
+- **Leaving** erodes and stops, at 280ms rather than the swap's 170. The plate is told to return
+  at the *start* of that erode, so the figure coming back and the type leaving are one exchange.
+- The marks (arrows, close) sit out a swap but fade on a departure.
 
-Two things that look like details and are not. `dissolveTo` **coalesces** rather than queues, so
-a fast drag down the register produces one dissolve rather than a train of them; `sheetRecord`
-(what is printed) is tracked separately from `shown` (what it is heading for), because a record
-arriving mid-re-form would otherwise be dropped with `shown` already advanced past it. And
-`cancelClosing()` runs *before* the identity check in `show()`: on the way out `shown` is still
-the record, so hovering back onto that very row would report success and then let the close
-finish underneath it.
+`dissolveTo` **coalesces** rather than queues; `sheetRecord` (what is printed) is tracked
+separately from `shown` (what it is heading for); and `cancelClosing()` runs *before* the
+identity check in `show()`. See `detail-panel.ts` for why each of those is load-bearing.
 
 The record is a column stack — runner, scrolling text, catchword — so only the middle band moves:
 
 - **Running head** (`Projects · Fig. 02 of 06`) locates the sheet in its register.
-- **Arrows and ←/→** leaf through siblings without returning to the leaf. At either end the arrow
-  is hidden rather than dimmed; a dimmed mark would be the only gray on the sheet.
-- **Two columns**: text in `.panel-main` (capped at 62ch — the sheet is landscape, and uncapped
-  the measure ran to ~85 characters), apparatus in `.panel-side`. On the table the apparatus is
-  sized as a *share* (`0.4fr`), not a fixed 13rem: fixed, it took the same 234px out of a 716px
-  void as out of an 860px one, starving the measure to 39 characters at 1280x800.
-- **The catchword** at the foot names the next text still below the fold, the way early printers
-  set the next page's first word at the foot of the current one. With the **printed rail**
-  (a styled scrollbar) it is the only indication the sheet continues: overlay scrollbars render
-  at zero width, and a gradient fade would break the two-tone rule.
-
-Note the rail's constraint: declaring `scrollbar-width` alongside `::-webkit-scrollbar` opts
-Chrome into the standard property and back into a zero-width overlay bar. The Firefox
-declarations are therefore fenced inside `@supports not selector(::-webkit-scrollbar)`.
+- **Arrows and ←/→** leaf through siblings. At either end the arrow is hidden rather than dimmed.
+- **Two columns**: text in `.panel-main` (capped at 62ch), apparatus in `.panel-side` sized as a
+  share (`0.4fr`), not a fixed width.
+- **The catchword** at the foot names the next text still below the fold. With the **printed
+  rail** (a styled scrollbar) it is the only indication the sheet continues. Declaring
+  `scrollbar-width` alongside `::-webkit-scrollbar` opts Chrome into a zero-width overlay bar, so
+  the Firefox declarations are fenced inside `@supports not selector(::-webkit-scrollbar)`.
 
 `--sheet-w` in `layout.css` is the single source of truth for the leaf's width. It carries a
-percentage, so it resolves against each element's own containing block — the body for the leaf,
-the viewport for the fixed panel. Change it in one place.
+percentage, so it resolves against each element's own containing block. Change it in one place.
 
 ### Project Structure
 
@@ -123,27 +124,29 @@ js/
 ├── chat/
 │   └── markdown.ts            # Renders the correspondence replies
 ├── ui/
-│   ├── detail-panel.ts        # The record: legend on the table, second sheet below 1024px
+│   ├── detail-panel.ts        # The record: legend on the recto, second sheet below 1024px
 │   ├── copy-email.ts          # Delegated; confirms in place
-│   ├── rose-caption.ts        # Plate line in the void; hides while a record is up
+│   ├── plate-page.ts          # Running head, caption and callout letters on the recto
 │   └── chat-widget.ts         # Correspondence panel
 └── webgl/
     ├── boot.ts                # Dynamic-import boundary: everything three.js is behind this
-    ├── three-manager.ts       # Renderer, dither pass, void-rect clearing, print density
+    ├── three-manager.ts       # Renderer, plate + diagram passes, figure-rect fit, composite
     ├── scene-controller.ts    # Bloom reveal, ambient rotation, scroll spin-up, plate density ease
-    ├── plate-restrike.ts      # Takes the plate off the table when a record replaces it
+    ├── plate-restrike.ts      # Takes the plate off the page when a record replaces it
     ├── rose-mesh.ts           # Baked-asset loader for the bloom (the branch is struck; see below)
-    ├── rose-params.ts         # Dials: inks, fit, wind, precession, scroll
+    ├── rose-params.ts         # Dials: inks, paper, sky, diagram, fit, wind, precession, scroll
+    ├── sky-texture.ts         # Baked tileable noise the sky is drawn from
+    ├── diagram-callouts.ts    # Petal centroids -> lettered callouts on the diagram
     ├── rose-probe.ts          # window.__rose, the in-tree print probe
-    └── shaders/               # rose, dither
+    └── shaders/               # rose (G-buffer), diagram (edge G-buffer), dither (the composite)
 
 css/
 ├── main.css           # @layer import orchestration
 ├── reset.css          # Base reset; holds the ::selection rubric
 ├── design-tokens.css  # Two-tone palette, golden ratio spacing
 ├── typography.css     # Self-hosted @font-face + base type
-├── layout.css         # The leaf, the register, the second sheet
-├── components.css     # Everything set on paper
+├── layout.css         # The leaf, the plate page, the register, the second sheet
+├── components.css     # Everything set on paper, the figures and the caption
 ├── chat.css           # Chat widget (extends the components layer)
 ├── animations.css     # The one load sequence
 └── utilities.css      # sr-only, is-sheet-open
@@ -153,8 +156,9 @@ css/
 
 The critical path is deliberately short, and changes should keep it that way:
 
-- The sheet is in `index.html`, so it paints on HTML + CSS alone. Nothing gates the first paint —
-  there is no loading screen, and adding one would undo this.
+- The page is in `index.html`, so it paints on HTML + CSS alone. Nothing gates the first paint —
+  there is no loading screen, and adding one would undo this. The plate figure carries a flat CSS
+  sky until the first WebGL frame, so the box is never bare.
 - Fonts are self-hosted woff2 (latin subset, 4 files, ~70KB) and preloaded. Do not reintroduce
   the Google Fonts stylesheet; it cost two handshakes and blocked rendering.
 - `js/webgl/boot.ts` is the only dynamic-import boundary for three.js (~157KB gzip). Importing
@@ -172,63 +176,85 @@ content changes shape, update both the renderer and the static markup.
 
 ## Design System
 
-See the "Printed Proofs" notes: solid bone sheets (`#F3F0E8`) on the void (`#060708`), warm ink
-(`#100E0B`), and the rubric (`#AF4B46`) in three printer's marks — `::selection`, the chat
-pilcrow, and the ASK stamp. Do not extend the rubric to new elements. (The register manicule was
-the fourth; it is set in ink by choice, so red is now reserved for the chat and for selection.)
+See the "Printed Proofs" notes: one cream page (`--bone` `#F1ECDC`, which is also the white the
+rose prints in), warm ink (`#100E0B`), the plate's sky (`--sky` / `--sky-deep`, only ever inside
+the plate figure), and the rubric (`#AF4B46`) in three printer's marks — `::selection`, the chat
+pilcrow, and the ASK stamp. Do not extend the rubric to new elements, and do not let the blue out
+of the plate.
 
-- Strict two-tone: no grays on paper. Hierarchy is size, italic, caps, and Courier Prime vs
-  Sorts Mill Goudy. Neither family ships a bold, so `<strong>` is set as sperrsatz (letterspaced
-  roman), not a faked weight.
-- Compact marks (links, stamps, buttons) invert on hover — ink block, bone type. Larger rows
+- Strict two-tone on paper: no grays. Hierarchy is size, italic, caps, and Courier Prime vs
+  Sorts Mill Goudy. Neither family ships a bold, so `<strong>` and the caption's plate code are
+  set as sperrsatz (letterspaced roman), not a faked weight.
+- Compact marks (links, stamps, buttons) invert on hover — ink block, paper type. Larger rows
   underline instead.
-- Square corners; `--border-radius-*` are all 0 except `--border-radius-full`.
+- Square corners; `--border-radius-*` are all 0 except `--border-radius-full`. No drop shadows:
+  a slip lying on the page carries a 1px plate mark, as the chat slip and FAB do.
+- The only boxes on the page are the two figures and the second sheet's plate mark. The leaf has
+  no border.
 
 **Micro-strikes.** A compact mark's inversion is a strike, not a switch: the ink block resolves
 through the same screen the records dissolve through. The block is a `::before` masked by
-`--dither-screen` (on `:root`, so records and marks share one screen) and driven by the
-registered `--mark-ink` — which MUST keep `inherits: true`, because a non-inheriting registered
-property never reaches a pseudo-element. `mask-composite: add` cannot reach zero coverage, so
-`opacity: calc(var(--mark-ink) * 3)` finishes the job. The whole thing is fenced in
-`@supports (mask-composite: add)` with the solid-invert rules left standing as the fallback.
-The chat slip (≥640px) opens and closes through the legend's own `legend-reform`/`legend-erode`
-keyframes via `is-opening`/`is-closing` (animationend cleans up in chat-widget.ts, and a resize
-across 640px mid-strike is cleaned there too, or the classes strand); below 640px the modal
-slide stays — a full sheet rises, like the second sheet.
+`--dither-screen` (on `:root`, so records, marks and the plate chrome share one screen) and
+driven by the registered `--mark-ink` — which MUST keep `inherits: true`, because a
+non-inheriting registered property never reaches a pseudo-element. `mask-composite: add` cannot
+reach zero coverage, so `opacity: calc(var(--mark-ink) * 3)` finishes the job. The whole thing is
+fenced in `@supports (mask-composite: add)` with the solid-invert rules left standing as the
+fallback. The chat slip (≥640px) opens and closes through the legend's own
+`legend-reform`/`legend-erode` keyframes via `is-opening`/`is-closing`.
 
 **The pressman's seal.** `.edition-row` sets the edition line against `.edition-seal`, an inline
-guilloche SVG in `index.html` — hairline `currentColor` rings, engraved rather than printed. The
-generator was a throwaway script; the SVG in the markup is the artifact. Few strands at low
-frequency on purpose: dense banknote lacework collapses into gray tone at 56px, which the
-two-tone rule does not allow.
+guilloche SVG in `index.html` — hairline `currentColor` rings. Few strands at low frequency on
+purpose: dense lacework collapses into gray tone at 56px.
+
+**The caption.** Species and plate code as a head, prose, then the credit line, the way the
+atlas keys each plate; the letters A, B, C in the key are the diagram's callouts. `plate-page.ts`
+sets the species and plate from the bake's extras; the prose is static markup.
 
 ## Shader Conventions
 
 Shaders export `{ vertexShader, fragmentShader }` with GLSL template strings. Uniforms defined at
-the top of each shader.
+the top of each shader. three r170 is WebGL2-only, so `texelFetch` and `textureLod` are always
+available and every target is RGBA8.
 
-`u_voidRect` fades the rose to void under the only type set on the table (the plate caption), so
-it stays legible without a DOM backing. `ThreeManager.updateVoidRect` measures it.
+**Three passes a frame** (`three-manager.ts`): the rose into the low-res **plate target** (one
+texel per 2px cell; `.r` luma, `.g` plate/15, `.b` debug, `.a` coverage), the same scene with
+`overrideMaterial = diagramMaterial` into the full-res **diagram target** (`shaders/diagram.ts`:
+`.r` petal+1, `.g/.b` 16-bit depth over the bloom's own span, `.a` midrib hairline), then the
+**composite** (`shaders/dither.ts`) over the whole canvas. The diagram material shares the rose
+material's uniforms *object* by reference, so bloom, wind and the plate LUT stay in sync for
+free; the diagram camera differs from the plate camera only by aspect and `zoom`, so the depth
+and the deformation are identical in both passes.
 
-`u_printDensity` multiplies luma *before* the screen threshold, so the print thins into sparser
-grain and then stops — the plate coming off the table when a record takes its place. It is a
-screen, not a fade: at 0.4 the bloom is still fully drawn, just carrying less ink, so the dither
-structure survives all the way down. An opacity ramp on the canvas would instead cross-fade the
-two-tone print through tones that are not in the palette. Eased in `SceneController.update` so
-it rides the loop that is already running, and the mobile demand-render sleep now waits on it —
-otherwise the loop dozes off mid-fade and leaves the print half-inked.
+**Figure rects are canvas pixels**, measured from the DOM boxes against the canvas and rounded,
+so a plate cell is exactly one 2×2 block anchored at the box's top-left. Each box decides its
+target's size and its camera's aspect; the fit solve (`applyFit`) frames the worst-case posed
+hull against the plate box and solves the diagram camera's zoom in closed form against the
+diagram box. `FIT.FILL` is the only size dial.
+
+**The composite's invariant is "sky or exactly one flat ink" inside the plate.** Bone ink is the
+paper colour, so the rose is the paper showing through the blue. The sky is the one continuous
+term: a top-to-bottom gradient with cloud tone from a baked noise texture, aspect-corrected and
+stretched horizontally, drifting on desktop only. It is never screened for tone, but it *leaves*
+through the screen: `u_printDensity` multiplies luma before the threshold (the print thins into
+sparser grain) and gates the sky and the diagram on the same lattice, so the whole figure erodes
+to paper when a record lifts the plate. Eased in `SceneController.update`; the mobile
+demand-render sleep waits on it.
+
+**The diagram is detected, not drawn.** A pixel is inked where the petal id changes and this
+side is nearer (one line per boundary, on the occluding petal), where the second difference of
+depth exceeds `u_foldThreshold` inside one petal, or where the midrib hairline runs. First
+differences fire on every grazing surface; both sides of a boundary give 2px lines. Callouts are
+per-petal centroids (`diagram-callouts.ts`) projected through the diagram camera after each
+frame and pushed outward by a standoff so the letter sits beside the feature.
 
 **The screen.** The plate is printed through a 64x64 blue-noise stipple (`noise64`), chosen in
 the 2026-09-03 screen study over the original Bayer 8x8, clustered-dot halftones and line
-screens: it reads as mezzotint grain rather than a grid, and the silhouette and the crimson
-wedge stay most legible through it. `scripts/make-screen.mjs` is the single source of truth. It
-writes `js/webgl/shaders/screens.generated.ts` (the shipped screens; the study's candidates
-stay defined in the script and are regrown by adding a name to `SHIPPED`) and prints the CSS
-tile (`node scripts/make-screen.mjs css noise64`) that `components.css` carries as
-`--dither-screen`/`--dither-tile`, so the legend's *type* and the plate dissolve through the
-same bytes. The tile is a greyscale PNG data URI for a stochastic screen and an SVG of 2px rects
-for an ordered one; both must be authored at cell resolution and scaled by `--dither-tile`.
-The dev probe swaps screens at runtime (`__rose.screen('bayer8')`).
+screens. `scripts/make-screen.mjs` is the single source of truth: it writes
+`js/webgl/shaders/screens.generated.ts` and the CSS tile (`node scripts/make-screen.mjs css
+noise64`) that `components.css` carries as `--dither-screen`/`--dither-tile`, so the legend's
+type, the plate chrome and the plate dissolve through the same bytes. The dev probe swaps
+screens at runtime (`__rose.screen('bayer8')`); the sky and diagram dials are plain uniforms for
+`__rose.set`.
 
 ### What the pointer does not do (struck 2026-08-25 and 2026-09-03)
 
@@ -253,8 +279,16 @@ established, and what any next attempt must respect:
   frame reads as scenery. Even so, a second object under the bloom competed with it.
 - Every pointer-coupled motion has to be budgeted inside the fit solve (`LEAN.MAX` was), never
   leaked into `HULL_PAD`.
-- A continuous field on the table, whether it follows the pointer or rests in a corner, reads
-  as texture rather than as light. The void stays bare; the print is the only thing on it.
+- A continuous field on a dark ground, whether it follows the pointer or rests in a corner,
+  reads as texture rather than as light when it is put through the screen. Nothing dithered
+  goes on the page but the print.
+
+**The dark table is gone (2026-09-03, later the same day).** After the shadows a lamp was
+built and struck (a pool of light has a brightest point, and a brightest point on a dark ground
+reads as a glow whatever its numbers), then the table itself: the user pointed at the cloud atlas
+and the ground became paper. The sky is the only continuous tone left, and it lives inside a
+bordered figure. Anything that wants to put tone on the paper outside the plate is a round six
+of the same mistake.
 
 ## Deployment
 
