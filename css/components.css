@@ -4,82 +4,126 @@
 
 @layer components {
   /* ========================================
-     WEBGL CANVAS - the plate on the table
+     THE PLATE PAGE - canvas, figures, caption
+     The canvas paints the whole recto: sky and
+     print inside the plate figure, hairlines
+     inside the diagram figure, paper elsewhere.
+     The DOM draws only the borders and the type.
      ======================================== */
   .webgl-canvas {
-    position: fixed;
+    position: absolute;
     inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
-    z-index: -1;
+    z-index: 0;
     pointer-events: none;
   }
 
-  /* ========================================
-     ROSE CAPTION
-     Plate inscription in the void, beside the
-     leaf. The only type set on the table, so
-     the dither pass clears the rose under it.
-     ======================================== */
-  .rose-caption {
-    position: fixed;
-    bottom: calc(var(--frame-size) + var(--space-3));
-    left: calc(var(--frame-size) + var(--sheet-w) + var(--space-4));
+  .plate-page > :not(.webgl-canvas) {
+    position: relative;
     z-index: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    opacity: 0;
-    transform: translateY(4px);
-    transition:
-      opacity 0.8s var(--ease-out),
-      transform 0.8s var(--ease-out);
+  }
+
+  /* `Pl. 33`, top right, in italic, as the atlas sets it */
+  .plate-running-head {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: var(--text-base);
+    text-align: end;
+    margin: 0;
+  }
+
+  .plate-figure,
+  .diagram-figure {
+    margin: 0;
+    border: 1px solid var(--ink);
     pointer-events: none;
+    overflow: hidden;
+  }
+
+  /* A flat sky until the first frame is composited, so the box is never bare
+     while three.js is still on its way. boot.ts adds is-printed. */
+  .plate-figure {
+    background: var(--sky);
+  }
+
+  .plate-page.is-printed .plate-figure {
+    background: transparent;
+  }
+
+  /* Lettered callouts ride the petals; the WebGL side writes --x/--y each
+     frame (js/ui/plate-page.ts). Hidden while the bloom is still opening. */
+  .callout {
+    position: absolute;
+    left: var(--x, 50%);
+    top: var(--y, 50%);
+    transform: translate(-50%, -50%);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: 1;
+    color: var(--ink);
+    pointer-events: none;
+  }
+
+  .plate-page.is-revealing .callout {
     visibility: hidden;
   }
 
-  @media (min-width: 1024px) {
-    .rose-caption {
-      visibility: visible;
-    }
-
-    .rose-caption.is-visible {
-      opacity: 0.6;
-      transform: translateY(0);
-    }
-
-    /* The caption names the specimen on the table. Once a record is up, the
-       legend's own cultivar line names it instead — two plate lines in the
-       void would be the table captioning itself twice. */
-    body:has(.detail-panel.is-visible) .rose-caption.is-visible {
-      opacity: 0;
-    }
-  }
-
-  .rose-caption.is-transitioning {
-    opacity: 0.15;
-  }
-
-  .rose-species {
+  /* The caption block: species and plate code as a head, then the prose, then
+     the credit line, the way the atlas keys each plate. */
+  .plate-caption {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    max-width: 62ch;
     font-family: var(--font-serif);
-    font-size: var(--text-lg);
-    font-style: italic;
-    color: var(--bone);
-    letter-spacing: 0.01em;
+    font-size: var(--text-sm);
+    line-height: 1.45;
   }
 
-  .rose-label {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    color: var(--bone);
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
+  .plate-caption p {
+    margin: 0;
+  }
+
+  /* Sperrsatz, as strong is set: neither face ships a bold. */
+  .caption-code {
+    letter-spacing: 0.12em;
+  }
+
+  .caption-credit {
+    font-style: italic;
+  }
+
+  /* The chrome erodes with the record. When the legend is up the plate's ink
+     lifts in the shader; the borders, the letters and the caption go the same
+     way, through the same screen the type dissolves through. */
+  .plate-chrome {
+    opacity: var(--dither-fade);
+    transition:
+      --dither-ink 200ms linear,
+      --dither-fade 280ms linear;
+  }
+
+  body:has(.detail-panel.is-visible) .plate-chrome {
+    --dither-ink: 0;
+    --dither-fade: 0;
+  }
+
+  @supports (mask-composite: add) {
+    .plate-chrome {
+      mask-image: linear-gradient(rgb(0 0 0 / var(--dither-ink)), rgb(0 0 0 / var(--dither-ink))),
+        var(--dither-screen);
+      mask-size: auto, var(--dither-tile) var(--dither-tile);
+      mask-repeat: no-repeat, repeat;
+      mask-mode: alpha, luminance;
+      mask-composite: add, add;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .rose-caption {
-      transition: opacity 0.3s linear;
-      transform: none;
+    .plate-chrome {
+      transition: none;
     }
   }
 
@@ -807,14 +851,12 @@
      is only what changes about the setting.
 
      Hierarchy here cannot use tone — the sheet's
-     rule holds on the table too. It uses the one
-     move the void allows: bone at full strength
-     for the text, bone dimmed for the apparatus
-     around it.
+     rule holds on the page too: ink on paper,
+     hierarchy by size, italic and caps.
      ======================================== */
   @media (min-width: 1024px) {
-    /* The legend is set on the whole table, not in a card on it. The title
-       carries the void the way the leaf's own name carries the sheet — at the
+    /* The legend is set on the whole recto, not in a card on it. The title
+       carries the page the way the leaf's own name carries the verso — at the
        old panel size it read as a caption that had lost its picture. */
     .panel-title {
       font-size: var(--text-4xl);
@@ -848,28 +890,6 @@
     .panel-main,
     .panel-side {
       gap: var(--space-4);
-    }
-
-    /* The apparatus: marks, labels and locators step back so the text column
-       carries the sheet. Opacity, never a second tone. */
-    .panel-running-head,
-    .panel-duration,
-    .panel-section-title,
-    .panel-project-num,
-    .panel-project-tags,
-    .panel-project-note,
-    .panel-project-extra-section .project-meta-label {
-      opacity: 0.66;
-    }
-
-    /* Bone at full strength draws a brighter rule on the void than ink does on
-       paper. Held back so the head reads as a division, not a bar. */
-    .panel-header {
-      border-bottom-color: color-mix(in srgb, var(--panel-ink) 50%, transparent);
-    }
-
-    .panel-stock li + li {
-      border-top-color: color-mix(in srgb, var(--panel-ink) 38%, transparent);
     }
 
     /* ── The dissolve ──
@@ -914,14 +934,10 @@
        keyframes. Derived from a property rather than animated per element so
        the type, the running head and the catchword cannot drift apart.
 
-       The apparatus keeps its 0.66 as a factor rather than being overwritten
-       and snapping to full strength when the dissolve ends. */
-    .detail-panel.is-dissolving .panel-content {
-      opacity: var(--dither-fade);
-    }
-
+       the type, the running head and the catchword cannot drift apart. */
+    .detail-panel.is-dissolving .panel-content,
     .detail-panel.is-dissolving .panel-running-head {
-      opacity: calc(0.66 * var(--dither-fade));
+      opacity: var(--dither-fade);
     }
 
     .detail-panel.is-dissolving.has-catchword .panel-catchword {

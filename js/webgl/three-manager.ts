@@ -1,27 +1,51 @@
 /**
  * Three.js Manager
- * Renders the sculpted rose specimen into a low-res target, then quantizes it
- * to flat spot inks on void through a threshold-screen dither pass (a 64x64
- * blue-noise stipple by default; see shaders/screens.generated.ts).
- * Two manual passes per frame -- no EffectComposer.
+ *
+ * Renders the sculpted rose twice a frame and composites both onto the page:
+ *
+ *   1. PLATE   -- the bloom into a low-res G-buffer (one texel per 2px dither
+ *                 cell), which the composite thresholds through the blue-noise
+ *                 screen onto a sky; see shaders/dither.ts.
+ *   2. DIAGRAM -- the same bloom, same pose, through shaders/diagram.ts into a
+ *                 full-res target, which the composite reads as a line drawing.
+ *   3. COMPOSITE -- one quad over the canvas: sky and print inside the plate
+ *                 figure, hairlines inside the diagram figure, paper elsewhere.
+ *
+ * The figures are DOM boxes (index.html, [data-plate-figure] and
+ * [data-diagram-figure]); the canvas is their sibling, absolute inside the
+ * plate page, so their rects are measured against the canvas and never move
+ * with scroll. Each figure's box decides its target's size and its camera's
+ * aspect, and the fit solve frames the bloom against the box, not the viewport.
  *
  * The bloom arrives asynchronously from assets/rose.glb (see rose-mesh.ts). The
- * scene renders immediately without it -- an empty roseScene prints pure void --
- * so the first frame, and therefore the page reveal, never waits on the fetch.
+ * page renders immediately without it -- an empty scene prints bare sky -- so
+ * the first frame, and therefore the page reveal, never waits on the fetch.
  */
 
 import * as THREE from 'three';
-import { TABLE_QUERY } from '../utils';
+import { type CalloutModel, type CalloutPoint, computeCalloutModel, projectCallouts } from './diagram-callouts';
 import { loadRoseAsset, type RoseAsset } from './rose-mesh';
-import { FALLBACK_SPEC, gustEnvelope, POSE, PRECESS, type RoseSpec, WIND } from './rose-params';
+import { FALLBACK_SPEC, FIT, gustEnvelope, PAPER, POSE, PRECESS, type RoseSpec, WIND } from './rose-params';
+import { diagramShader } from './shaders/diagram';
 import { createScreenTexture, ditherShader } from './shaders/dither';
 import { roseShader } from './shaders/rose';
 import { SCREENS, type ScreenName } from './shaders/screens.generated';
+import { createSkyTexture } from './sky-texture';
 
 interface ThreeManagerConfig {
   canvas: HTMLCanvasElement;
   isMobile: boolean;
 }
+
+/** A figure's content box in canvas pixels, top-left origin. Zero size = absent. */
+interface FigureRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const NO_RECT: FigureRect = { left: 0, top: 0, width: 0, height: 0 };
 
 // Dither cell size in CSS pixels. Fixed regardless of DPR so the stipple
 // reads identically on 1x and 3x displays.
@@ -32,35 +56,12 @@ const DOT_SCALE = 2;
 // setScreen (rose-probe) swaps at runtime.
 const DEFAULT_SCREEN: ScreenName = 'noise64';
 
-const ROSE_CENTER_NDC_X = 0.691; // center of the right 62% (0.382 + 0.618/2)
-const ROSE_SHIFT_Y = 0.05; // optical center sits a touch above geometric
 // Fallback silhouette reach, used only until the mesh lands. The real value is
-// baked into the glb (extras.rose.radialExtent) rather than measured by hand:
-// the bake normalizes the bloom, so this stopped being a magic number and
-// became a guarantee.
+// baked into the glb (extras.rose.radialExtent) rather than measured by hand.
 const ROSE_EXTENT_FALLBACK = 1.0;
 // Scale before the first fit runs. Any value works -- applyFit overwrites it as
-// soon as the canvas has a size -- but a plausible one avoids a first-frame pop.
+// soon as the figure has a size -- but a plausible one avoids a first-frame pop.
 const PRELOAD_SCALE = 0.62;
-
-/**
- * How much of the available room the bloom claims. This is the ONLY size dial.
- *
- * It replaces the old ROSE_SCALE x FIT_MARGIN x MIN_FIT_SCALE arrangement, which
- * put two size controls in series behind a `min(1, ...)` cap and was therefore
- * non-monotone: past ROSE_SCALE ~0.645 the fit began to bind, nearExtent grew
- * superlinearly, and turning the dial up made the bloom SMALLER. One dial that
- * always means what it says is worth more than three that interact.
- */
-const FILL = 0.94;
-/**
- * Narrow viewports deliberately overflow. A fully-fitted bloom disappears behind
- * the stacked cards, so it bleeds past the edges and shows through the gaps --
- * this is what MIN_FIT_SCALE used to buy, stated as an intention instead of a floor.
- */
-const FILL_NARROW = 1.06;
-/** Right edge of the hero sheet, as a fraction of viewport width. Mirrors --column-ratio. */
-const COLUMN_RATIO = 0.382;
 /** Azimuths sampled per profile point. Radial error between samples is 1-cos(pi/n), 0.2% here. */
 const PHI_STEPS = 48;
 /** Model-space slack for the breeze, which moves vertices outside the baked hull. */
@@ -72,71 +73,76 @@ const HULL_PAD = 0.02;
 // keeps every downstream transform's meaning intact.
 const GLTF_Y_UP_TO_Z_UP = Math.PI / 2;
 
-/**
- * Width of the decorative frame rule, in CSS pixels.
- *
- * Read from the custom property rather than duplicated, because it steps with
- * the breakpoints (css/layout.css). The fit insets by it: the frame is painted
- * over the canvas, so without this the bloom's edge tucks under the rule.
- */
-function frameSizePx(): number {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue('--frame-size');
-  const px = Number.parseFloat(raw);
-  return Number.isFinite(px) ? px : 0;
-}
+// A long lens, not a wide one. At 35mm-equivalent from 3 units the near guard
+// petals magnified 1.36x against the bloom's centre -- a wide-angle bulge, the
+// opposite of what an engraved plate looks like. Near/far are tight around a
+// bloom of radius ~1 at this distance. Both cameras share these.
+const CAMERA_FOV = 18;
+const CAMERA_NEAR = 3.0;
+const CAMERA_FAR = 9.0;
+const CAMERA_DIST = 6;
 
 export class ThreeManager {
   canvas: HTMLCanvasElement;
   renderer: THREE.WebGLRenderer;
   isMobile: boolean;
+  hasWebGL = false;
 
-  // Rose scene. roseGroup carries the anchor/tilt/fit-scale, spinGroup
-  // carries the z-spin, and the single bloom lives inside the spinning frame.
+  // Rose scene. roseGroup carries the tilt/fit-scale, spinGroup carries the
+  // z-spin, and the single bloom lives inside the spinning frame.
   roseScene: THREE.Scene;
-  roseCamera: THREE.PerspectiveCamera;
+  /** Frames the plate. Aspect follows the plate figure's raster. */
+  plateCamera: THREE.PerspectiveCamera;
+  /** Frames the diagram: same lens, own aspect, zoomed to the diagram figure. */
+  diagramCamera: THREE.PerspectiveCamera;
   roseGroup: THREE.Group;
   spinGroup: THREE.Group;
   /** Null until the baked mesh lands. Everything that touches it must guard. */
   roseMesh: THREE.Mesh | null = null;
   roseMaterial: THREE.ShaderMaterial;
+  /** The diagram G-buffer material. Shares roseMaterial's uniforms object. */
+  diagramMaterial: THREE.ShaderMaterial;
   /** Resolves once the bloom is in the scene; rejects if the asset never arrives. */
   readonly roseReady: Promise<void>;
   private plateLUT: THREE.DataTexture | null = null;
   private currentSpec: RoseSpec = FALLBACK_SPEC;
   /**
    * (radius, axis) silhouette hull, both poses, post-normalization. A flat disc
-   * until the mesh lands. This is the only extent the fit reads -- the scalar
-   * radial/axial extents still ship in extras for the bake report and as the
-   * loader's fallback, but bounding by their product is a cylinder whose corner
-   * no vertex occupies, which cost ~30% of the bloom's height.
+   * until the mesh lands. This is the only extent the fit reads.
    */
   private profile: number[][] = [
     [ROSE_EXTENT_FALLBACK, 0],
     [0, 0],
   ];
 
-  // Dither pass
+  // Composite pass
   ditherScene: THREE.Scene;
   ditherCamera: THREE.OrthographicCamera;
   ditherMaterial: THREE.ShaderMaterial;
   private ditherMesh: THREE.Mesh;
   private screenTexture: THREE.DataTexture;
   private screenName: ScreenName = DEFAULT_SCREEN;
-  sceneTarget: THREE.WebGLRenderTarget | null = null;
+  private skyTexture: THREE.DataTexture;
+  plateTarget: THREE.WebGLRenderTarget | null = null;
+  diagramTarget: THREE.WebGLRenderTarget | null = null;
 
-  // Resolves after the first dithered frame hits the canvas
+  // The figures, and where they are on the canvas
+  private plateEl: HTMLElement | null;
+  private diagramEl: HTMLElement | null;
+  private plateRect: FigureRect = NO_RECT;
+  private diagramRect: FigureRect = NO_RECT;
+
+  // Callouts: three petals, projected after every frame for the page to letter
+  private calloutModel: CalloutModel[] = [];
+  private calloutPoints: CalloutPoint[] = [];
+  onCallouts: ((points: CalloutPoint[]) => void) | null = null;
+
+  // Resolves after the first composited frame hits the canvas
   readonly firstFrameRendered: Promise<void>;
   private resolveFirstFrame!: () => void;
   private hasRenderedFirstFrame = false;
 
-  // Track WebGL support
-  webglVersion: 1 | 2 | 0 = 0;
-
-  // Canvas resize observer
   private resizeObserver: ResizeObserver;
-
-  /** The table breakpoint, read the same way the legend and the plate read it. */
-  private readonly onTable = window.matchMedia(TABLE_QUERY);
 
   // Track canvas size for mobile resize filtering (iOS toolbar animation)
   private lastCanvasWidth: number = 0;
@@ -156,38 +162,26 @@ export class ThreeManager {
       antialias: false,
       powerPreference: 'low-power',
     });
+    this.hasWebGL = this.renderer.getContext() != null;
 
     // DPR intentionally fixed at 1: the drawing buffer matches CSS pixels so
-    // dither dots keep the same physical size on high-density displays.
+    // dither dots keep the same physical size on high-density displays, and
+    // so one diagram texel is one hairline pixel.
     this.renderer.setPixelRatio(1);
-
-    // Detect WebGL version
-    const gl = this.renderer.getContext();
-    if (gl instanceof WebGL2RenderingContext) {
-      this.webglVersion = 2;
-    } else if (gl) {
-      this.webglVersion = 1;
-    }
 
     // --- Rose scene ---
     this.roseScene = new THREE.Scene();
-    // No background, and a zero clear alpha, so the scene target clears to
-    // (0,0,0,0). The rose writes a=1, which makes .a an exact coverage mask for
-    // the probe's readback. Output is unchanged: the dither pass reads only .r,
-    // and an uncovered texel has luma 0, which never passes a screen threshold.
+    // No background, and a zero clear alpha, so the targets clear to (0,0,0,0).
+    // The rose writes a=1 into the plate target, which makes .a an exact
+    // coverage mask for the probe's readback; the diagram's petal channel
+    // relies on the background staying 0.
     this.roseScene.background = null;
     this.renderer.setClearAlpha(0);
-    // A long lens, not a wide one. At 35mm-equivalent from 3 units the near
-    // guard petals magnified 1.36x against the bloom's centre -- a wide-angle
-    // bulge, which is the opposite of what an engraved plate looks like. Same
-    // framing (tan(9deg)*6 = 0.950 against tan(17.5deg)*3 = 0.946), magnification
-    // down to 1.15x. Near/far are tight around a bloom of radius ~1 at this distance.
-    this.roseCamera = new THREE.PerspectiveCamera(18, 1, 3.0, 9.0);
-    this.roseCamera.position.set(0, 0, 6);
+    this.plateCamera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, CAMERA_NEAR, CAMERA_FAR);
+    this.plateCamera.position.set(0, 0, CAMERA_DIST);
+    this.diagramCamera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, CAMERA_NEAR, CAMERA_FAR);
+    this.diagramCamera.position.set(0, 0, CAMERA_DIST);
 
-    // Geometry arrives from the bake. Level of detail is baked too, so there is
-    // no longer a mobile/desktop mesh split -- the sculpt is budgeted well below
-    // what the old parametric grid cost on either.
     this.roseMaterial = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(roseShader.uniforms),
       vertexShader: roseShader.vertexShader,
@@ -195,17 +189,26 @@ export class ThreeManager {
       side: THREE.DoubleSide,
     });
     // Depth tone is measured from the bloom's centre in VIEW space, which is
-    // exactly where the camera is. Deriving it rather than repeating the
-    // literal: the shader's default was -3.0 because the camera used to sit at
-    // z=3, and moving the camera without moving this drives every fragment's
-    // luma negative -- the whole bloom renders black, with nothing to suggest
-    // the camera was the cause.
-    this.roseMaterial.uniforms.u_depthRef.value = -this.roseCamera.position.z;
+    // exactly where the camera is. Derived rather than repeated: moving the
+    // camera without moving this drives every fragment's luma negative.
+    this.roseMaterial.uniforms.u_depthRef.value = -CAMERA_DIST;
+    // The diagram material shares the rose's uniforms OBJECT, so bloom, time,
+    // gust and the plate LUT stay in sync with no extra code. Its own uniforms
+    // are merged in; the rose program ignores the keys it does not declare.
+    Object.assign(this.roseMaterial.uniforms, THREE.UniformsUtils.clone(diagramShader.uniforms));
+    this.diagramMaterial = new THREE.ShaderMaterial({
+      uniforms: this.roseMaterial.uniforms,
+      vertexShader: roseShader.vertexShader,
+      fragmentShader: diagramShader.fragmentShader,
+      side: THREE.DoubleSide,
+    });
+
     this.roseGroup = new THREE.Group();
     // ZYX so the Z roll applies after the X pitch -- a roll about the view
     // axis (silhouette attitude), not a spin offset about the disc normal
     this.roseGroup.rotation.order = 'ZYX';
     this.roseGroup.rotation.set(POSE.TILT_X, 0, POSE.ROLL_Z);
+    this.roseGroup.position.set(0, FIT.SHIFT_Y, 0);
     this.roseGroup.scale.setScalar(PRELOAD_SCALE);
     this.spinGroup = new THREE.Group();
     this.roseGroup.add(this.spinGroup);
@@ -213,7 +216,7 @@ export class ThreeManager {
 
     this.roseReady = loadRoseAsset().then((asset) => this.attachRose(asset));
 
-    // --- Dither pass ---
+    // --- Composite pass ---
     this.ditherScene = new THREE.Scene();
     this.ditherCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.ditherMaterial = new THREE.ShaderMaterial({
@@ -225,41 +228,42 @@ export class ThreeManager {
     this.screenTexture = screen.texture;
     this.ditherMaterial.uniforms.tScreen.value = screen.texture;
     this.ditherMaterial.uniforms.u_screenSize.value = screen.size;
+    this.skyTexture = createSkyTexture();
+    this.ditherMaterial.uniforms.tSky.value = this.skyTexture;
     this.ditherMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.ditherMaterial);
     this.ditherScene.add(this.ditherMesh);
 
-    // Initial resize
+    this.plateEl = document.querySelector<HTMLElement>('[data-plate-figure]');
+    this.diagramEl = document.querySelector<HTMLElement>('[data-diagram-figure]');
+
+    // Initial size
     this.resize();
 
-    // Webfont metrics shift the printed index's rect -- re-measure once
-    // fonts land, and repaint if the first frame already went out
+    // Webfont metrics reflow the caption and therefore the figures -- re-measure
+    // once fonts land, and repaint if the first frame already went out.
     document.fonts?.ready.then(() => {
-      this.updateVoidRect();
+      this.updateFigureRects();
       if (this.hasRenderedFirstFrame) this.render();
     });
 
-    // Observe CSS-driven size changes (dvh shifts, orientation, window resize)
-    // On mobile, skip height-only changes < 150px (iOS toolbar show/hide during scroll)
-    // Width changes always pass through (orientation change)
+    // Observe the canvas AND the figures: CMS content and fonts reshape the
+    // figures without touching the canvas. On mobile, skip height-only canvas
+    // changes < 150px (iOS toolbar show/hide during scroll).
     this.resizeObserver = new ResizeObserver(() => {
       if (this.isMobile) {
         const w = this.canvas.clientWidth;
         const h = this.canvas.clientHeight;
-        if (w === this.lastCanvasWidth && Math.abs(h - this.lastCanvasHeight) < 150) return;
+        if (w === this.lastCanvasWidth && Math.abs(h - this.lastCanvasHeight) < 150) {
+          this.updateFigureRects();
+          if (this.hasRenderedFirstFrame) this.render();
+          return;
+        }
       }
       this.resize();
     });
     this.resizeObserver.observe(this.canvas);
-  }
-
-  /**
-   * Half extents of the view frustum at the rose plane (z = 0), in world
-   * units -- used by resize() to fit the bloom into the viewport.
-   */
-  getViewHalfExtents(): { halfW: number; halfH: number } {
-    const dist = this.roseCamera.position.z;
-    const halfH = Math.tan((this.roseCamera.fov * Math.PI) / 360) * dist;
-    return { halfW: halfH * this.roseCamera.aspect, halfH };
+    if (this.plateEl) this.resizeObserver.observe(this.plateEl);
+    if (this.diagramEl) this.resizeObserver.observe(this.diagramEl);
   }
 
   /**
@@ -270,6 +274,7 @@ export class ThreeManager {
     this.roseMaterial.uniforms.u_plateLUT.value = asset.plateLUT;
     this.currentSpec = asset.spec;
     this.profile = asset.profile;
+    this.calloutModel = computeCalloutModel(asset.geometry, asset.plates, asset.heart);
 
     const mesh = new THREE.Mesh(asset.geometry, this.roseMaterial);
     // Mesh's constructor calls updateMorphTargets(), which reads
@@ -297,8 +302,7 @@ export class ThreeManager {
 
   /**
    * Reassign one petal's ink at runtime. The plate table is a texture, so this
-   * is a two-byte poke -- retuning the composition doesn't need a Blender round
-   * trip until you want to keep the result. Used by rose-probe.
+   * is a two-byte poke. Used by rose-probe.
    */
   setPetalPlate(petal: number, plate: number): void {
     const lut = this.plateLUT;
@@ -308,9 +312,9 @@ export class ThreeManager {
   }
 
   /**
-   * How much ink the plate carries, in [0, 1]. 1 is the full print, 0 a bare
-   * table. See u_printDensity in shaders/dither.ts for why this screens rather
-   * than fades.
+   * How much ink the plate carries, in [0, 1]. 1 is the full print, 0 bare
+   * paper: the sky and the diagram erode on the same value. See u_printDensity
+   * in shaders/dither.ts for why this screens rather than fades.
    *
    * Returns whether the value actually moved, so the caller can skip a render
    * on a demand-rendered (mobile) loop that is otherwise asleep.
@@ -323,11 +327,14 @@ export class ThreeManager {
     return true;
   }
 
+  getPrintDensity(): number {
+    return this.ditherMaterial.uniforms.u_printDensity.value as number;
+  }
+
   /**
    * Print the plate through a different screen. Disposes the outgoing texture
-   * rather than leaking one per swap. Returns whether anything changed, so a
-   * demand-rendered loop can skip the repaint. Used by rose-probe for the
-   * screen study; the shipped default is DEFAULT_SCREEN.
+   * rather than leaking one per swap. Returns whether anything changed. Used by
+   * rose-probe for the screen study; the shipped default is DEFAULT_SCREEN.
    */
   setScreen(name: ScreenName): boolean {
     if (name === this.screenName || !(name in SCREENS)) return false;
@@ -344,16 +351,8 @@ export class ThreeManager {
     return this.screenName;
   }
 
-  getPrintDensity(): number {
-    return this.ditherMaterial.uniforms.u_printDensity.value as number;
-  }
-
   /**
    * Bloom progress in [0, 1]: 0 is the furled bud, 1 the open flower.
-   *
-   * Replaces the old center-out drawRange trace, which depended on the index
-   * buffer being emitted in theta-column order -- a property a sculpted mesh
-   * has no reason to have. A flower opening is also the better image.
    */
   setBloomProgress(p: number): void {
     const t = Math.max(0, Math.min(1, p));
@@ -390,100 +389,146 @@ export class ThreeManager {
   }
 
   /**
-   * Update time uniform: drives the rose's breeze and ink drift. Left at 0
-   * on mobile and under reduced motion, where the spatial half still varies.
+   * Update the time uniforms: the rose's breeze and the sky's drift. Left at 0
+   * on mobile and under reduced motion, so the demand-render loop can sleep
+   * and a still page stays still.
    */
   updateTime(time: number): void {
-    // Desktop only, for the same reason precession is: the mobile loop sleeps
-    // when the scene settles, so a breeze would either keep it awake forever
-    // or freeze mid-gust and then jump when scroll wakes it.
     if (this.isMobile) return;
     this.roseMaterial.uniforms.u_time.value = time;
     this.roseMaterial.uniforms.u_windGust.value = gustEnvelope(time);
+    this.ditherMaterial.uniforms.u_skyTime.value = time;
   }
 
   /**
-   * Resize renderer, low-res dither target, and camera framing
+   * Resize the renderer to the canvas, then re-measure the figures.
    */
   resize(): void {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (width === 0 || height === 0) return;
 
-    // Track for mobile resize filtering
     this.lastCanvasWidth = width;
     this.lastCanvasHeight = height;
 
     // false = don't set inline styles, CSS handles sizing
     this.renderer.setSize(width, height, false);
 
-    // Low-res scene target: each texel becomes one DOT_SCALE-px dither cell
-    const lowW = Math.ceil(width / DOT_SCALE);
-    const lowH = Math.ceil(height / DOT_SCALE);
-    this.sceneTarget?.dispose();
-    this.sceneTarget = new THREE.WebGLRenderTarget(lowW, lowH, {
-      magFilter: THREE.NearestFilter,
-      minFilter: THREE.NearestFilter,
-      depthBuffer: true,
-    });
-    this.ditherMaterial.uniforms.tScene.value = this.sceneTarget.texture;
-    this.ditherMaterial.uniforms.u_lowResolution.value.set(lowW, lowH);
-    this.updateVoidRect();
+    // setSize hands back a black buffer, and on a paper page black shows if
+    // anything presents it before the first frame (a zero-size figure makes
+    // render() return early). Paper it now; the targets must still clear to
+    // transparent black, so the clear colour goes straight back.
+    if (!this.hasRenderedFirstFrame) {
+      this.renderer.setClearColor(new THREE.Color(...PAPER), 1);
+      this.renderer.clear();
+      this.renderer.setClearColor(0x000000, 0);
+    }
 
-    this.roseCamera.aspect = width / height;
-    this.roseCamera.updateProjectionMatrix();
-    this.applyFit();
+    this.updateFigureRects();
 
-    // resize() reallocates the scene target, which leaves the canvas blank
-    // until something repaints. The animation loop covers that on desktop, but
-    // under reduced motion (one frame, no loop) and on mobile after the
-    // demand-render sleep there is nothing to cover it.
+    // A reallocated target leaves the canvas blank until something repaints.
+    // The animation loop covers that on desktop, but under reduced motion
+    // (one frame, no loop) and on mobile after the demand-render sleep there
+    // is nothing to cover it.
     if (this.hasRenderedFirstFrame) this.render();
   }
 
+  /** A figure's content box relative to the canvas, in whole pixels. */
+  private measure(el: HTMLElement | null, canvasRect: DOMRect): FigureRect {
+    if (!el) return NO_RECT;
+    const r = el.getBoundingClientRect();
+    const width = el.clientWidth;
+    const height = el.clientHeight;
+    if (width === 0 || height === 0) return NO_RECT;
+    return {
+      left: Math.round(r.left + el.clientLeft - canvasRect.left),
+      top: Math.round(r.top + el.clientTop - canvasRect.top),
+      width,
+      height,
+    };
+  }
+
   /**
-   * Anchor and scale the bloom so the full rotating specimen stays inside the
-   * viewport -- a cropped bloom means petals sliding off-screen every
-   * revolution. Called from resize(), and again once the mesh lands with its
-   * real extents.
+   * Hand the figures' boxes to the composite, reallocating a target when a
+   * box changes size. Rects are canvas pixels: DPR is pinned to 1, so buffer
+   * px are CSS px, and the plate's 2px cells anchor at the box's top-left.
    */
-  private applyFit(): void {
-    const width = this.canvas.clientWidth;
-    const height = this.canvas.clientHeight;
-    if (width === 0 || height === 0) return;
+  private updateFigureRects(): void {
+    const canvasRect = this.canvas.getBoundingClientRect();
+    const plate = this.measure(this.plateEl, canvasRect);
+    const diagram = this.measure(this.diagramEl, canvasRect);
+    let refit = false;
 
-    // Same media query as the legend and the plate-restrike: clientWidth
-    // excludes a classic scrollbar, so it would disagree with them by its width.
-    const narrow = !this.onTable.matches;
-    // Center the bloom horizontally in the right 62% of the viewport.
-    // On narrow (mobile) viewports the column layout stacks, so center instead.
-    const centerNdcX = narrow ? 0.5 : ROSE_CENTER_NDC_X;
-    const { halfW, halfH } = this.getViewHalfExtents();
-    const px = (centerNdcX * 2 - 1) * halfW;
-    this.roseGroup.position.x = px;
-    this.roseGroup.position.y = ROSE_SHIFT_Y;
+    if (plate.width !== this.plateRect.width || plate.height !== this.plateRect.height) {
+      this.plateTarget?.dispose();
+      this.plateTarget = null;
+      if (plate.width > 0) {
+        // Low-res: each texel becomes one DOT_SCALE-px dither cell
+        const lowW = Math.ceil(plate.width / DOT_SCALE);
+        const lowH = Math.ceil(plate.height / DOT_SCALE);
+        this.plateTarget = new THREE.WebGLRenderTarget(lowW, lowH, {
+          magFilter: THREE.NearestFilter,
+          minFilter: THREE.NearestFilter,
+          depthBuffer: true,
+        });
+        this.ditherMaterial.uniforms.tPlate.value = this.plateTarget.texture;
+        (this.ditherMaterial.uniforms.u_plateSize.value as THREE.Vector2).set(lowW, lowH);
+        // The raster's aspect, not the box's: the last row may be a half cell.
+        this.plateCamera.aspect = lowW / lowH;
+        this.plateCamera.updateProjectionMatrix();
+      }
+      refit = true;
+    }
+    if (diagram.width !== this.diagramRect.width || diagram.height !== this.diagramRect.height) {
+      this.diagramTarget?.dispose();
+      this.diagramTarget = null;
+      if (diagram.width > 0) {
+        this.diagramTarget = new THREE.WebGLRenderTarget(diagram.width, diagram.height, {
+          magFilter: THREE.NearestFilter,
+          minFilter: THREE.NearestFilter,
+          depthBuffer: true,
+        });
+        this.ditherMaterial.uniforms.tDiagram.value = this.diagramTarget.texture;
+        this.diagramCamera.aspect = diagram.width / diagram.height;
+        this.diagramCamera.updateProjectionMatrix();
+      }
+      refit = true;
+    }
 
-    // The decorative frame is drawn over the canvas, so the fit has to know
-    // about it or the bloom's top edge tucks under the rule.
-    const frame = frameSizePx();
-    const insetX = (frame / width) * 2 * halfW;
-    const insetY = (frame / height) * 2 * halfH;
+    this.plateRect = plate;
+    this.diagramRect = diagram;
+    const canvasH = this.canvas.clientHeight;
+    (this.ditherMaterial.uniforms.u_plateRect.value as THREE.Vector4).set(
+      plate.left,
+      canvasH - plate.top,
+      plate.width,
+      plate.height,
+    );
+    (this.ditherMaterial.uniforms.u_diagramRect.value as THREE.Vector4).set(
+      diagram.left,
+      canvasH - diagram.top,
+      diagram.width,
+      diagram.height,
+    );
 
-    // Four walls, each an outward direction and the world-unit room between the
-    // anchor and that wall. The left one is new: at a steep tilt the bloom
-    // becomes horizontally bound, and nothing used to stop it reaching into the
-    // hero sheet -- only the right gap was ever measured.
-    const columnEdgeX = narrow ? -halfW : (COLUMN_RATIO * 2 - 1) * halfW;
-    const walls = [
-      { name: 'top', nx: 0, ny: 1, room: halfH - insetY - ROSE_SHIFT_Y },
-      { name: 'bottom', nx: 0, ny: -1, room: halfH - insetY + ROSE_SHIFT_Y },
-      { name: 'right', nx: 1, ny: 0, room: halfW - insetX - px },
-      { name: 'left', nx: -1, ny: 0, room: px - (columnEdgeX + insetX) },
-    ];
+    if (refit) this.applyFit();
+  }
 
-    // Worst-case poses. Precession walks rotation.x and .y around a circle of
-    // radius AMPLITUDE together, so the four corners of the enclosing square
-    // contain every pose it reaches; the gust nod stacks on top of both.
+  /**
+   * Half extents of a camera's view at the bloom plane (z = 0), in world units.
+   */
+  private halfExtents(camera: THREE.PerspectiveCamera): { halfW: number; halfH: number } {
+    const halfH = Math.tan((camera.fov * Math.PI) / 360) * CAMERA_DIST;
+    return { halfW: halfH * camera.aspect, halfH };
+  }
+
+  /**
+   * Every silhouette point the bloom can reach, in the group's frame, over the
+   * worst-case poses. Precession walks rotation.x and .y around a circle of
+   * radius AMPLITUDE together, so the four corners of the enclosing square
+   * contain every pose it reaches; the gust nod stacks on top of both.
+   */
+  private posedHull(): THREE.Vector3[] {
     const swingX = PRECESS.AMPLITUDE + WIND.NOD;
     const swingY = PRECESS.AMPLITUDE + WIND.NOD * 0.6;
     const poses: THREE.Matrix4[] = [];
@@ -491,94 +536,135 @@ export class ThreeManager {
       for (const sy of [-1, 1]) {
         // ROLL_Z must go through the matrix, not be folded into a scalar pitch:
         // it turns the projected silhouette in-plane, and on an elongated
-        // silhouette that swings real width into the vertical budget. Same
-        // 'ZYX' order the pose itself uses, so the roll stays about the view axis.
+        // silhouette that swings real width into the vertical budget.
         const euler = new THREE.Euler(POSE.TILT_X + sx * swingX, sy * swingY, POSE.ROLL_Z, 'ZYX');
         poses.push(new THREE.Matrix4().makeRotationFromEuler(euler));
       }
     }
-
-    const dist = this.roseCamera.position.z;
-    const v = new THREE.Vector3();
-    let scale = Infinity;
-    let winner = '';
-
+    const points: THREE.Vector3[] = [];
     for (const [r0, u0] of this.profile) {
       // Inflate for the breeze, which pushes vertices outside the baked hull.
       const r = r0 + HULL_PAD;
       const u = u0 + Math.sign(u0 || 1) * HULL_PAD;
       for (let k = 0; k < PHI_STEPS; k++) {
         const phi = (k / PHI_STEPS) * Math.PI * 2;
-        // glTF is Y-up but the mesh node maps +Y to +Z, so in the group's frame
-        // the bloom axis is +Z and the profile radius sweeps XY.
+        // In the group's frame the bloom axis is +Z and the profile radius sweeps XY.
         const lx = r * Math.cos(phi);
         const ly = r * Math.sin(phi);
         for (const m of poses) {
-          v.set(lx, ly, u).applyMatrix4(m);
-          for (const wall of walls) {
-            if (wall.room <= 0) continue;
-            const extent = wall.nx * v.x + wall.ny * v.y;
-            // S <= room*d / (extent*d + room*z), from projecting
-            // (anchor + S*v) and requiring it land inside the wall. A
-            // non-positive denominator means this direction never binds.
-            const den = extent * dist + wall.room * v.z;
-            if (den <= 0) continue;
-            const s = (wall.room * dist) / den;
-            if (s < scale) {
-              scale = s;
-              if (import.meta.env.DEV) winner = `${wall.name} @ profile (${r0}, ${u0})`;
-            }
-          }
+          points.push(new THREE.Vector3(lx, ly, u).applyMatrix4(m));
         }
       }
     }
-
-    if (!Number.isFinite(scale) || scale <= 0) return;
-    this.roseGroup.scale.setScalar(scale * (narrow ? FILL_NARROW : FILL));
-
-    // Which wall and which hull point decided the size. The first thing to read
-    // when the bloom is clipped or unexpectedly small.
-    if (import.meta.env.DEV) {
-      console.debug(`[rose] fit ${(scale * (narrow ? FILL_NARROW : FILL)).toFixed(4)} bound by ${winner}`);
-    }
+    return points;
   }
 
   /**
-   * Hand the rect of the type set on the table to the dither pass, so the rose
-   * dissolves under it instead of colliding with it. Since the leaf absorbed
-   * the navigation, the plate caption is the only type left out here.
-   * Offscreen sentinel when it is hidden (below the desktop breakpoint).
+   * Scale the bloom so the full rotating specimen stays inside the plate
+   * figure, then zoom the diagram camera so the same bloom fills the diagram
+   * figure. Called whenever a figure changes size, and again once the mesh
+   * lands with its real extents.
    */
-  private updateVoidRect(): void {
-    const uniform = this.ditherMaterial.uniforms.u_voidRect.value as THREE.Vector4;
-    const caption = document.querySelector('.rose-caption');
-    // The caption is hidden with `visibility`, which still lays out — so ask
-    // the computed style rather than trusting a non-empty rect.
-    const shown = caption ? getComputedStyle(caption).visibility !== 'hidden' : false;
-    const rect = shown ? caption?.getBoundingClientRect() : null;
-    if (!rect || rect.width === 0 || rect.height === 0) {
-      uniform.set(-1, -1, -1, -1);
-      return;
+  private applyFit(): void {
+    if (!this.plateTarget) return;
+    const hull = this.posedHull();
+    const dist = CAMERA_DIST;
+
+    // Four walls, each an outward direction and the world-unit room between the
+    // anchor and that wall. The figure's border is outside its content box, so
+    // the only margin is FILL.
+    const wallsFor = (camera: THREE.PerspectiveCamera) => {
+      const { halfW, halfH } = this.halfExtents(camera);
+      return [
+        { name: 'top', nx: 0, ny: 1, room: halfH - FIT.SHIFT_Y },
+        { name: 'bottom', nx: 0, ny: -1, room: halfH + FIT.SHIFT_Y },
+        { name: 'right', nx: 1, ny: 0, room: halfW },
+        { name: 'left', nx: -1, ny: 0, room: halfW },
+      ];
+    };
+
+    let scale = Infinity;
+    let winner = '';
+    for (const v of hull) {
+      for (const wall of wallsFor(this.plateCamera)) {
+        const extent = wall.nx * v.x + wall.ny * v.y;
+        // S <= room*d / (extent*d + room*z), from projecting (anchor + S*v)
+        // and requiring it land inside the wall. A non-positive denominator
+        // means this direction never binds.
+        const den = extent * dist + wall.room * v.z;
+        if (den <= 0) continue;
+        const s = (wall.room * dist) / den;
+        if (s < scale) {
+          scale = s;
+          if (import.meta.env.DEV) winner = wall.name;
+        }
+      }
     }
-    // Viewport fraction, Y flipped to the shader's bottom-left origin
-    uniform.set(
-      rect.left / window.innerWidth,
-      1 - rect.bottom / window.innerHeight,
-      rect.right / window.innerWidth,
-      1 - rect.top / window.innerHeight,
-    );
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    const S = scale * FIT.FILL;
+    this.roseGroup.scale.setScalar(S);
+
+    // The diagram: same bloom, same scale, framed by zoom. Zoom rescales the
+    // image without touching view-space geometry, so the depth and the wind
+    // are identical in both passes. Same inequality, solved for zoom.
+    if (this.diagramTarget) {
+      let zoom = Infinity;
+      for (const v of hull) {
+        for (const wall of wallsFor(this.diagramCamera)) {
+          const extent = wall.nx * v.x + wall.ny * v.y;
+          if (extent <= 0) continue;
+          const z = (wall.room * (dist - S * v.z)) / (S * extent * dist);
+          if (z < zoom) zoom = z;
+        }
+      }
+      if (Number.isFinite(zoom) && zoom > 0) {
+        this.diagramCamera.zoom = zoom * FIT.FILL;
+        this.diagramCamera.updateProjectionMatrix();
+      }
+    }
+
+    // Depth window for the diagram's packed depth: the bloom's own reach
+    // along the view axis, so 16 bits are spent where the folds are.
+    let reach = 0;
+    for (const v of hull) reach = Math.max(reach, v.length());
+    const range = this.roseMaterial.uniforms.u_depthRange.value as [number, number];
+    range[0] = dist - S * reach;
+    range[1] = 2 * S * reach;
+
+    // Which wall decided the size. The first thing to read when the bloom is
+    // clipped or unexpectedly small.
+    if (import.meta.env.DEV) {
+      console.debug(
+        `[rose] fit ${S.toFixed(4)} bound by ${winner}; diagram zoom ${this.diagramCamera.zoom.toFixed(3)}`,
+      );
+    }
   }
 
   /**
-   * Render frame: rose scene to low-res target, then dither pass to canvas
+   * Render frame: plate pass, diagram pass, composite, callouts.
    */
   render(): void {
-    if (!this.sceneTarget) return;
+    if (!this.plateTarget) return;
 
-    this.renderer.setRenderTarget(this.sceneTarget);
-    this.renderer.render(this.roseScene, this.roseCamera);
+    this.renderer.setRenderTarget(this.plateTarget);
+    this.roseScene.overrideMaterial = null;
+    this.renderer.render(this.roseScene, this.plateCamera);
+
+    if (this.diagramTarget) {
+      this.renderer.setRenderTarget(this.diagramTarget);
+      this.roseScene.overrideMaterial = this.diagramMaterial;
+      this.renderer.render(this.roseScene, this.diagramCamera);
+      this.roseScene.overrideMaterial = null;
+    }
+
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.ditherScene, this.ditherCamera);
+
+    // Matrices are current after the passes, so the letters land where the
+    // petals were drawn this frame.
+    if (this.roseMesh && this.diagramTarget && this.onCallouts && this.calloutModel.length > 0) {
+      this.onCallouts(projectCallouts(this.calloutModel, this.roseMesh, this.diagramCamera, this.calloutPoints));
+    }
 
     if (!this.hasRenderedFirstFrame) {
       this.hasRenderedFirstFrame = true;
@@ -592,11 +678,14 @@ export class ThreeManager {
   dispose(): void {
     this.roseMesh?.geometry.dispose();
     this.roseMaterial.dispose();
+    this.diagramMaterial.dispose();
     this.plateLUT?.dispose();
     this.ditherMesh.geometry.dispose();
     this.ditherMaterial.dispose();
     this.screenTexture.dispose();
-    this.sceneTarget?.dispose();
+    this.skyTexture.dispose();
+    this.plateTarget?.dispose();
+    this.diagramTarget?.dispose();
 
     this.resizeObserver.disconnect();
     this.renderer.dispose();

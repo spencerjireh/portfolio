@@ -73,7 +73,9 @@ export const INK_CRIMSON = [0.686, 0.294, 0.275] as const; // #AF4B46
  * Composition is a modelling decision.
  */
 export const PLATE_COUNT = 5;
+export const PLATE_SAGE = 2;
 export const PLATE_CRIMSON = 3;
+export const PLATE_BONE = 4;
 
 /**
  * Specimen pose.
@@ -141,6 +143,49 @@ export const WIND = {
   /** Two incommensurate gust periods, so the breeze never feels metronomic */
   PERIOD_A_S: 12,
   PERIOD_B_S: 17,
+} as const;
+
+/**
+ * The page. Paper is the ground AND the bone ink: the rose is the paper showing
+ * through the blue, the way the clouds are in the 1930 International Atlas of
+ * Clouds this spread is drawn from. Mirrors --bone in css/design-tokens.css;
+ * change both.
+ */
+export const PAPER = [0.945, 0.925, 0.863] as const; // #F1ECDC
+/** The diagram's hairline ink. Mirrors --ink. */
+export const INK_LINE = [0.063, 0.055, 0.043] as const; // #100E0B
+
+/**
+ * The sky the plate is printed on: deep at the head of the figure, paler at
+ * its foot, with cloud tone lifting toward paper. LOWER mirrors --sky and
+ * UPPER --sky-deep (the CSS placeholder before the first frame). DRIFT is in
+ * texture repeats per second along each axis; STRETCH squeezes the noise
+ * horizontally so the tone reads as cirrus rather than blobs.
+ */
+export const SKY = {
+  LOWER: [0.718, 0.816, 0.894] as const, // #B7D0E4
+  UPPER: [0.498, 0.651, 0.784] as const, // #7FA6C8
+  CLOUD: 0.45,
+  DRIFT: [0.004, 0.0007] as const,
+  STRETCH: 0.25,
+} as const;
+
+/** The line diagram's detection dials; see shaders/diagram.ts and dither.ts. */
+export const DIAGRAM = {
+  /** Second-difference depth threshold for a fold line inside one petal. */
+  FOLD_THRESHOLD: 0.012,
+  MIDRIB_WIDTH_PX: 1.0,
+  MIDRIB_RIM_MAX: 0.9,
+} as const;
+
+/**
+ * How the bloom sits in its figure. FILL is the ONLY size dial: how much of
+ * the box the worst-case silhouette claims. SHIFT_Y lifts the optical centre a
+ * touch above the geometric one.
+ */
+export const FIT = {
+  FILL: 0.97,
+  SHIFT_Y: 0.05,
 } as const;
 
 /**

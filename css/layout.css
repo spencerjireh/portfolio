@@ -1,7 +1,9 @@
 /* Layout */
-/* One sheet on the press table. The leaf is a single bone leaf pinned to the
-   left of the void; the rose is printed on the table beside it. The detail
-   panel is the second sheet, laid over the first.
+/* One spread of an atlas. The leaf is the verso: the text column on the left
+   of the page. The plate page is the recto: the sky plate, the diagram and the
+   caption on the right. Both are the same cream paper; only the figures are
+   bordered. The detail panel is the legend set over the recto, or the second
+   sheet below 1024px.
 
    --sheet-w is the single source of truth for the leaf's width. It carries a
    percentage, so it resolves against each element's own containing block:
@@ -33,13 +35,14 @@
   }
 
   /* ========================================
-     THE LEAF
+     THE LEAF - the verso
      Full width up to the desktop breakpoint,
-     where it takes its 38.2% column of table.
+     where it takes its 38.2% column of page.
+     Plain page: no sheet under it, no rule
+     round it. The figures are the only boxes.
      ======================================== */
   .leaf {
     position: relative;
-    background: var(--bone);
     color: var(--ink);
     margin: var(--frame-size);
     padding: var(--space-6) var(--space-5);
@@ -47,15 +50,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-  }
-
-  /* The plate mark: the fine rule bitten into the sheet inside its edge */
-  .leaf::before {
-    content: '';
-    position: absolute;
-    inset: var(--plate-inset);
-    border: 1px solid var(--ink);
-    pointer-events: none;
   }
 
   @media (min-width: 640px) {
@@ -75,6 +69,56 @@
   .leaf-foot {
     margin-block-start: auto;
     padding-block-start: var(--space-4);
+  }
+
+  /* ========================================
+     THE PLATE PAGE - the recto
+     Running head, plate, diagram, caption.
+     In flow under the text until the desktop
+     breakpoint, where it stands fixed beside
+     the leaf and the figures share its height.
+     The canvas is absolute inside it, so the
+     figures never move relative to the print.
+     ======================================== */
+  .plate-page {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-rows: auto auto auto auto;
+    gap: var(--space-3);
+    margin: 0 var(--frame-size) var(--frame-size);
+    padding: var(--space-4) 0;
+    color: var(--ink);
+  }
+
+  .plate-figure,
+  .diagram-figure {
+    aspect-ratio: 4 / 3;
+  }
+
+  @media (min-width: 640px) {
+    .plate-page {
+      margin-inline: calc(var(--frame-size) + var(--space-6) - var(--space-5));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .plate-page {
+      position: fixed;
+      inset: var(--frame-size) var(--frame-size) var(--frame-size) auto;
+      left: calc(var(--frame-size) + var(--sheet-w) + var(--space-5));
+      margin: 0;
+      /* The right clears the 48px chat tab, as the legend's does. */
+      padding: var(--space-4) var(--space-6) var(--space-4) 0;
+      grid-template-rows: auto minmax(0, 1.3fr) minmax(0, 0.7fr) auto;
+      min-height: 0;
+    }
+
+    .plate-figure,
+    .diagram-figure {
+      aspect-ratio: auto;
+      min-height: 0;
+    }
   }
 
   /* ========================================
@@ -124,16 +168,16 @@
   /* ========================================
      THE RECORD — ONE MARKUP, TWO PRESENTATIONS
 
-     Desktop: the PLATE LEGEND. The rose is lifted
-     off the table and the record is set in the
-     void where it stood — bone type on the press
-     table, no sheet under it.
+     Desktop: the PLATE LEGEND. The plate lifts
+     off the page and the record is set in ink
+     over the recto where the figures stood —
+     type on the page, no sheet under it.
 
-     Below 1024px there is no void to print into
-     (the leaf covers the table, and there is no
-     hover), so the same markup stays the second
-     sheet it has always been: a full bone leaf
-     from the foot, behaving as a modal.
+     Below 1024px there is no room beside the
+     text (and no hover), so the same markup
+     stays the second sheet it has always been:
+     a full leaf from the foot, behaving as a
+     modal, with its own plate mark.
 
      The two presentations differ only in these
      three inks and the geometry below. Every
@@ -164,14 +208,14 @@
 
   @media (min-width: 1024px) {
     .detail-panel {
-      /* Set on the table, not on paper: the legend prints in bone directly
-         on the void, and a mark that inverts goes bone-block/void-type. */
+      /* Set on the page, not on a sheet: the legend prints in ink directly
+         on the paper, and a mark that inverts goes ink-block/paper-type. */
       --panel-paper: transparent;
-      --panel-ink: var(--bone);
-      --panel-invert: var(--void);
+      --panel-ink: var(--ink);
+      --panel-invert: var(--bone);
 
-      /* The whole void, clear of the leaf. The legend does not lap the sheet
-         the way the old panel did — it stands where the plate stood. */
+      /* The whole recto, clear of the leaf. The legend does not lap the text
+         column — it stands where the figures stood. */
       inset: var(--frame-size) var(--frame-size) var(--frame-size) auto;
       left: calc(var(--frame-size) + var(--sheet-w) + var(--space-5));
       /* No padding at the head: the legend's left edge IS the text's left edge.
@@ -184,13 +228,13 @@
          lying there — it is type printed on the table. So the box catches
          nothing and the type catches everything (below).
 
-         Without this the void stops being void: resting the pointer on a bare
+         Without this the page stops being page: resting the pointer on a bare
          corner counts as resting on the panel, which cancels the settle, and
          the legend can then only be dismissed by going back to the leaf. The
          reader's own instinct — look away, and it puts itself down — dies with
-         it. The words hold the reader's place; bare table does not. */
+         it. The words hold the reader's place; bare paper does not. */
       pointer-events: none;
-      /* No max-width: the void is the measure. `.panel-main` caps the text. */
+      /* No max-width: the recto is the measure. `.panel-main` caps the text. */
       max-width: none;
       box-shadow: none;
     }
@@ -236,9 +280,9 @@
     }
   }
 
-  /* The second sheet carries the same plate mark as the first. The legend does
-     not: a plate mark is the bite of a plate into paper, and the legend is set
-     on the bare table with no sheet under it to bite. */
+  /* The second sheet carries a plate mark. The legend does not: a plate mark
+     is the bite of a plate into paper, and the legend is set on the bare page
+     with no sheet under it to bite. */
   .detail-panel::before {
     content: '';
     position: absolute;

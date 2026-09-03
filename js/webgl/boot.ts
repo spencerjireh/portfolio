@@ -2,12 +2,12 @@
  * WebGL boot
  *
  * Everything that pulls in three.js lives behind this module so it lands in
- * its own chunk. main.ts imports it dynamically once the sheet has painted:
+ * its own chunk. main.ts imports it dynamically once the page has painted:
  * the rose is the heaviest asset on the page and the least urgent, and the
  * type must never wait on it.
  */
 
-import { initRoseCaption } from '../ui/rose-caption';
+import { initPlatePage } from '../ui/plate-page';
 import { initPlateRestrike } from './plate-restrike';
 import { SceneController } from './scene-controller';
 import { ThreeManager } from './three-manager';
@@ -23,7 +23,7 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
   try {
     const threeManager = new ThreeManager({ canvas, isMobile });
 
-    if (threeManager.webglVersion === 0) {
+    if (!threeManager.hasWebGL) {
       canvas.style.display = 'none';
       return null;
     }
@@ -31,7 +31,14 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
     const sceneController = new SceneController(threeManager, { staticMode });
     sceneController.start();
 
-    const captionDispose = initRoseCaption({ sceneController });
+    const platePage = initPlatePage({ sceneController });
+    threeManager.onCallouts = platePage.setCallouts;
+    // The plate figure carries a flat sky in CSS until the first frame is
+    // composited, so the box is never bare while three.js is still loading.
+    threeManager.firstFrameRendered.then(() => {
+      document.querySelector('[data-plate-page]')?.classList.add('is-printed');
+    });
+
     // The legend is already bound from main.ts and already setting records;
     // this only teaches the plate to get out of their way.
     const restrikeDispose = initPlateRestrike(sceneController);
@@ -45,7 +52,8 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
     return {
       dispose() {
         restrikeDispose();
-        captionDispose();
+        threeManager.onCallouts = null;
+        platePage.dispose();
         sceneController.dispose();
         threeManager.dispose();
       },

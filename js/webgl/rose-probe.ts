@@ -23,6 +23,7 @@
  *   __rose.plate(12, 1)                      // petal 12 -> madder
  *   __rose.screen('cluster8')                // print through another screen
  *   __rose.freeze(0.9); __rose.resume()      // hold a pose for a capture
+ *   __rose.set('u_skyCloud', 0.7)            // the sky and the diagram are plain dither uniforms
  */
 
 import type * as THREE from 'three';
@@ -76,7 +77,7 @@ function findUniform(tm: ThreeManager, name: string): THREE.IUniform | null {
 
 export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
   const read = (): { data: Uint8Array; width: number; height: number } | null => {
-    const target = tm.sceneTarget;
+    const target = tm.plateTarget;
     if (!target) return null;
     tm.render();
     const { width, height } = target;
@@ -152,7 +153,7 @@ export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
     if (log) {
       const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
       console.log(
-        `%c[rose] ${covered.toLocaleString()} covered texels (${pct(result.coverage)} of frame)`,
+        `%c[rose] ${covered.toLocaleString()} covered texels (${pct(result.coverage)} of plate)`,
         'font-weight:bold',
       );
       console.log(`  tone  ${sparkline(histogram)}`);
@@ -287,6 +288,8 @@ export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
           '  __rose.plate(petal, plate)           0 rose, 1 madder, 2 sage, 3 bone',
           '  __rose.screen(name?)                 print through another screen; no arg lists them',
           '  __rose.freeze(rad?) / __rose.resume() hold one pose for a capture',
+          '  the sky: set u_sky / u_skyDeep [r,g,b], u_skyCloud, u_skyStretch, u_skyDrift [x,y]',
+          '  the diagram: set u_foldThreshold, u_midribWidthPx, u_midribRimMax',
           '',
           'To re-solve the tone window: __rose.debug(1); __rose.measure()',
           'then set u_toneBlack / u_toneWhite to the reported P2 / P98.',

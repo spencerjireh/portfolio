@@ -1,11 +1,11 @@
 /* Design Tokens - Foundation CSS Variables */
-/* Printed Proofs: solid bone sheets on a near-black press table.
-   Strict two-tone — bone paper, ink type. No grays: hierarchy on
-   paper comes from size, italic, caps, and typewriter-vs-oldstyle. */
+/* Printed Proofs, by day: one cream page, ink type, and a sky-blue plate.
+   Strict two-tone on paper — hierarchy comes from size, italic, caps, and
+   typewriter-vs-oldstyle. The blue lives only inside the plate figure. */
 
 @layer tokens {
   :root {
-    color-scheme: dark;
+    color-scheme: light;
 
     /* ========================================
        GOLDEN RATIO CONSTANTS
@@ -62,10 +62,12 @@
        ======================================== */
 
     /* Core palette */
-    --void: #060708;  /* the press table; the rose plate lives here */
-    --bone: #F3F0E8;  /* paper — same white the rose is printed in */
-    --ink:  #100E0B;  /* letterpress ink, warm near-black; only ever on paper */
-    --bone-dim: var(--bone); /* void-side secondary text dims via opacity, not tone */
+    --bone: #F1ECDC;  /* paper — the page, and the white the rose is printed in (PAPER, js/webgl/rose-params.ts) */
+    --ink:  #100E0B;  /* letterpress ink, warm near-black; only ever on paper (INK_LINE) */
+    /* The plate's sky: the flat placeholder the figure carries until the first
+       frame, and the composite's own gradient ends (SKY.LOWER / SKY.UPPER). */
+    --sky: #B7D0E4;
+    --sky-deep: #7FA6C8;
     /* The RUBRIC: the same ink the rose's wedge prints in (INK_CRIMSON,
        js/webgl/rose-params.ts; canonical table docs/rose-spec.md section 1).
        Red as a second ink is the oldest trick in printing — rubrication —
@@ -76,10 +78,10 @@
     --rubric: #AF4B46;
 
     /* Backgrounds */
-    --bg-primary: var(--void);
-    --bg-secondary: var(--void);
+    --bg-primary: var(--bone);
+    --bg-secondary: var(--bone);
     --bg-elevated: var(--bone);
-    --bg-subtle: var(--void);
+    --bg-subtle: var(--bone);
 
     /* On-paper text: ink only */
     --text-primary: var(--ink);
@@ -97,7 +99,6 @@
     --border-default: var(--ink);
     --border-emphasis: var(--ink);
     --hairline: var(--ink);
-    --frame-line: var(--bone);
 
     /* Surfaces: sheets are solid paper, never frosted */
     --surface-card: var(--bone);
@@ -113,15 +114,7 @@
     /* Plate mark: the fine inset rule each discrete sheet carries */
     --plate-inset: 14px;
 
-    /* ========================================
-       SHADOWS (visible only where a sheet overlaps another sheet)
-       ======================================== */
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-    --shadow-md: 0 4px 24px rgba(0, 0, 0, 0.45);
-    --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.55);
-    --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.65);
-    /* --shadow-sheet is gone with the second sheet: the record is now set as
-       type on the table, and type casts nothing. */
+    /* No shadows. Paper over paper is a plate mark, not a drop shadow. */
 
     /* ========================================
        TRANSITIONS & ANIMATIONS

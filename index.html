@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Spencer Jireh Cebrian - Full-stack engineer specializing in backend systems, applied AI/ML, and infrastructure">
-  <meta name="theme-color" content="#060708">
+  <meta name="theme-color" content="#F1ECDC">
   <title>Spencer Jireh Cebrian - Portfolio</title>
 
   <!-- Favicon -->
@@ -23,15 +23,6 @@
   <link rel="prefetch" href="/screen-noise64.png" as="image" crossorigin>
 </head>
 <body>
-  <!-- The press table: the rose plate is printed here, behind the sheet -->
-  <canvas id="webgl-canvas" class="webgl-canvas"></canvas>
-
-  <!-- Plate line for the specimen (desktop only) -->
-  <div class="rose-caption" data-rose-caption>
-    <span class="rose-species" data-rose-species>Rosa &times; odorata</span>
-    <span class="rose-label" data-rose-label>ROSA &middot; PL. I</span>
-  </div>
-
   <!-- ============================================================
        THE SHEET - one leaf, pulled from the press.
        A register gutter runs down the left: years for the chronology,
@@ -179,14 +170,48 @@
   </main>
 
   <!-- ============================================================
+       THE PLATE PAGE - the recto of the spread.
+       A bordered sky plate with the rose struck on it, the same bloom
+       drawn as a line diagram below, lettered callouts keyed to the
+       caption at the foot: the arrangement of the 1930 International
+       Atlas of Clouds. On the table (>= 1024px) it stands fixed beside
+       the leaf; below that it follows the text in flow. The canvas is
+       its first child so the figures' rects never move relative to it.
+       ============================================================ -->
+  <aside class="plate-page" data-plate-page aria-label="Pl. I">
+    <canvas id="webgl-canvas" class="webgl-canvas" aria-hidden="true"></canvas>
+
+    <p class="plate-running-head plate-chrome" data-rose-label>Pl. I</p>
+
+    <figure class="plate-figure plate-chrome" data-plate-figure aria-hidden="true"></figure>
+
+    <figure class="diagram-figure plate-chrome" data-diagram-figure aria-hidden="true">
+      <span class="callout" data-callout="A" hidden>A</span>
+      <span class="callout" data-callout="B" hidden>B</span>
+      <span class="callout" data-callout="C" hidden>C</span>
+    </figure>
+
+    <div class="plate-caption plate-chrome" data-rose-caption>
+      <p class="caption-head">
+        <em data-rose-species>Rosa &times; odorata</em>. &mdash;
+        <span class="caption-code" data-rose-code>Plate I</span>. &mdash;
+        A bloom sculpted in Blender and struck through a 64-cell blue-noise screen;
+        the diagram is drawn from the same mesh as it turns.
+        <span class="caption-key">A, guard petal; B, the heart; C, calyx.</span>
+      </p>
+      <p class="caption-credit">S. J. Cebrian, MMXXVI.</p>
+    </div>
+  </aside>
+
+  <!-- ============================================================
        THE RECORD — one markup, two presentations.
 
-       On the table (>= 1024px) this is the PLATE LEGEND: the rose
-       is lifted off the press table and the record is set in bone
-       type where the plate stood.
+       On the table (>= 1024px) this is the PLATE LEGEND: the plate
+       lifts off the page and the record is set in ink over the
+       recto where the figures stood.
 
-       Below that there is no table to print on, so the same markup
-       stays the second sheet — a full bone leaf behaving as a modal.
+       Below that there is no room beside the text, so the same
+       markup stays the second sheet — a full leaf behaving as a modal.
 
        A running head locates the record in its register and the
        arrows leaf through the rest without going back to the leaf.

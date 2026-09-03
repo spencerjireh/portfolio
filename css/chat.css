@@ -5,7 +5,7 @@
 
 @layer components {
   /* ========================================
-     FAB - bone tab on the table (bottom-right)
+     FAB - a stamp on the page (bottom-right)
      ======================================== */
   .chat-fab {
     position: fixed;
@@ -19,14 +19,14 @@
     align-items: center;
     cursor: pointer;
     background: var(--bone);
-    border: none;
+    border: 1px solid var(--ink);
     box-shadow: none;
     transition: opacity var(--transition-base);
     padding: 0;
   }
 
   .chat-fab:focus-visible {
-    outline: 2px solid var(--bone);
+    outline: 2px solid var(--ink);
     outline-offset: 3px;
   }
 
@@ -107,8 +107,9 @@
     flex-direction: column;
     background: var(--bone);
     color: var(--ink);
-    border: none;
-    box-shadow: var(--shadow-lg);
+    /* A slip lying on the page carries a plate mark, not a shadow. */
+    border: 1px solid var(--ink);
+    box-shadow: none;
     /* Hidden by default */
     opacity: 0;
     visibility: hidden;

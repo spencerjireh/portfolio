@@ -1,24 +1,18 @@
 /* Animations */
-/* The sheet does not fade in. It is already printed when it arrives — which is
+/* The page does not fade in. It is already printed when it arrives — which is
    the whole point of putting the type in the HTML — and a staggered reveal
    would hold the text back behind its own delay. (Measured: an earlier version
    that struck each element in turn pushed LCP from ~70ms to ~1020ms, because
    an element at opacity 0 has not painted as far as the browser is concerned.)
 
    What is left is the one thing that costs nothing: the rules are drawn across
-   the sheet, and the plate mark is bitten in last. Neither is a paint candidate
-   — both are pseudo-elements — so the sequence reads without delaying a word. */
+   the page. They are pseudo-elements, not paint candidates, so the sequence
+   reads without delaying a word. */
 
 @layer animations {
   @keyframes rule-draw {
     from {
       transform: scaleX(0);
-    }
-  }
-
-  @keyframes plate-bite {
-    from {
-      opacity: 0;
     }
   }
 
@@ -30,13 +24,8 @@
   .block[data-rule='2']::before { animation-delay: 230ms; }
   .block[data-rule='3']::before { animation-delay: 340ms; }
 
-  .leaf::before {
-    animation: plate-bite 700ms var(--ease-out) 620ms backwards;
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .block::before,
-    .leaf::before {
+    .block::before {
       animation: none;
     }
   }
