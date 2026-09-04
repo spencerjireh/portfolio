@@ -16,7 +16,30 @@ npm run bake:branch    # Bake branch.blend -> assets/branch.glb (same pipeline, 
 npm run package        # Build + create tar.gz archive for deployment
 ```
 
-Do not run `npm run dev`. Assume it is already running in a separate terminal.
+### The dev server: port 3334, and only 3334
+
+When a dev server is needed for verification (Playwright, a screenshot, a probe session), it
+runs on port 3334 and nowhere else. `vite.config.ts` still defaults to 8000, so pass the port:
+
+```bash
+npx vite --port 3334 --strictPort
+```
+
+Before starting one, check what is already listening on 3334:
+
+```bash
+lsof -nP -iTCP:3334 -sTCP:LISTEN
+curl -s http://127.0.0.1:3334/ | grep -o "<title>[^<]*</title>"
+```
+
+- If the title is this portfolio's and the server answers, use it.
+- If something answers on 3334 but it is not this site, or it is a portfolio server that no
+  longer reflects the working tree (a stale process from an earlier session, a build preview,
+  or a Vite whose HMR has dropped), it is stale: kill that process and start a fresh one on
+  3334. Do not move to another port to get around it.
+- Never start the server on 8000 or on any other port. Other projects use those.
+
+Stop a server you started when the verification is done.
 
 ## Architecture
 
