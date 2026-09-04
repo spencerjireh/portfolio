@@ -246,7 +246,7 @@ for (const s of SCREENS) assertPermutation(s.name, s.ranks);
  * What the registry ships. The rest stay defined here so any candidate of the
  * screen study can be regrown with one edit to this list.
  */
-const SHIPPED = ['bayer8', 'noise64'];
+const SHIPPED = ['bayer8', 'cluster4', 'cluster8', 'noise64'];
 
 function emitRegistry() {
   const shipped = SCREENS.filter((s) => SHIPPED.includes(s.name));

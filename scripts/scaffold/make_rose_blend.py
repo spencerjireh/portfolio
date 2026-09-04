@@ -154,9 +154,9 @@ SLOT = {name: i for i, name in enumerate(PLATES)}
 
 # Viewport colours so the Blender viewport previews the actual separation.
 PLATE_COLORS = {
-    "PLATE_ROSE": (0.808, 0.576, 0.518, 1.0),
-    "PLATE_MADDER": (0.753, 0.420, 0.357, 1.0),
-    "PLATE_SAGE": (0.639, 0.682, 0.584, 1.0),
+    "PLATE_ROSE": (0.630, 0.449, 0.404, 1.0),
+    "PLATE_MADDER": (0.678, 0.378, 0.321, 1.0),
+    "PLATE_SAGE": (0.498, 0.532, 0.456, 1.0),
     "PLATE_CRIMSON": (0.686, 0.294, 0.275, 1.0),
     "PLATE_BONE": (0.953, 0.941, 0.910, 1.0),
 }

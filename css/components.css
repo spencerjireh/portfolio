@@ -52,26 +52,9 @@
     background: transparent;
   }
 
-  /* Lettered callouts ride the petals; the WebGL side writes --x/--y each
-     frame (js/ui/plate-page.ts). Hidden while the bloom is still opening. */
-  .callout {
-    position: absolute;
-    left: var(--x, 50%);
-    top: var(--y, 50%);
-    transform: translate(-50%, -50%);
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    line-height: 1;
-    color: var(--ink);
-    pointer-events: none;
-  }
-
-  .plate-page.is-revealing .callout {
-    visibility: hidden;
-  }
-
-  /* The caption block: species and plate code as a head, then the prose, then
-     the credit line, the way the atlas keys each plate. */
+  /* The caption names the specimen and its plate, and nothing else. The prose,
+     the A/B/C key and the credit line were struck 2026-09-04, and the diagram's
+     lettered callouts went with the key. The edition line carries the credit. */
   .plate-caption {
     display: flex;
     flex-direction: column;
@@ -89,10 +72,6 @@
   /* Sperrsatz, as strong is set: neither face ships a bold. */
   .caption-code {
     letter-spacing: 0.12em;
-  }
-
-  .caption-credit {
-    font-style: italic;
   }
 
   /* The chrome erodes with the record. When the legend is up the plate's ink

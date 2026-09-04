@@ -26,8 +26,32 @@ export const FALLBACK_SPEC: RoseSpec = {
 };
 
 /**
- * Spot inks, raw sRGB components /255. Chosen light enough to survive
- * quantization against the void.
+ * Spot inks, raw sRGB components /255.
+ *
+ * VALUE IS A CONSTRAINT, NOT A TASTE. Tone in the composite is COVERAGE, not
+ * brightness: a cell either prints one flat ink or shows the sky. So coverage
+ * only reads as shading if an ink sits on ONE side of the sky in value, and
+ * which side decides the ink's POLARITY (see INK_POLARITY below).
+ *
+ * The sky runs Y 0.360 at the head of the plate to 0.608 at the foot, and
+ * higher again under cloud. Relative luminance, measured:
+ *
+ *   bone    0.838   ABOVE the sky at both ends -- a light form on blue
+ *   sage    0.233 | below the sky at both ends -- dark forms, engraved,
+ *   rose    0.207 | the sky is their highlight
+ *   madder  0.179 |
+ *   crimson 0.146 |
+ *
+ * These were all much lighter once, "light enough to survive quantization
+ * against the void", from when the ground was a dark table. On a sky ground
+ * that premise inverts: rose sat at 0.356 against a 0.360 sky and sage at
+ * 0.402 was BRIGHTER than the head of the sky, so on those plates a lit area
+ * printed darker than a shaded one and the shading ran backwards. Darkened
+ * 2026-09-04 to clear the sky's head by a margin the gradient cannot close.
+ *
+ * Crimson was already dark enough and is LEFT ALONE on purpose: it is
+ * byte-identical to --rubric (#AF4B46, design-tokens.css) and to
+ * docs/rose-spec.md section 1. Moving it breaks that identity silently.
  *
  * Ink is keyed to PETAL IDENTITY, not to tone: a petal owns its plate. That is
  * the constraint that makes a hue choice safe. The print carried six inks once,
@@ -44,12 +68,40 @@ export const FALLBACK_SPEC: RoseSpec = {
  * at the base along the midrib, gone by the margin. That still keeps colour off
  * the lighting: a wedge cannot flicker in the breeze or swing with the spin,
  * because the field it reads is baked into the mesh. It is also the darkest ink
- * by a distance, so watch it against the void where the print is already sparse.
+ * by a distance, so watch it against the sky where the print is already sparse.
  */
-export const INK_ROSE = [0.808, 0.576, 0.518] as const; // #CE9384
-export const INK_MADDER = [0.753, 0.42, 0.357] as const; // #C06B5B
-export const INK_SAGE = [0.639, 0.682, 0.584] as const; // #A3AE95
-export const INK_CRIMSON = [0.686, 0.294, 0.275] as const; // #AF4B46
+export const INK_ROSE = [0.63, 0.449, 0.404] as const; // #A17267, Y 0.207
+export const INK_MADDER = [0.678, 0.378, 0.321] as const; // #AD6052, Y 0.179
+export const INK_SAGE = [0.498, 0.532, 0.456] as const; // #7F8874, Y 0.233
+export const INK_CRIMSON = [0.686, 0.294, 0.275] as const; // #AF4B46, Y 0.146
+
+/**
+ * Coverage polarity per accent plate, in the canonical order below. 0 prints
+ * the ink where the surface is LIT (a light ink on a darker ground); 1 prints
+ * it where the surface is SHADED (a dark ink on a lighter ground -- an
+ * engraving, where the sky is the highlight and the ink is the shadow).
+ *
+ * Bone is not listed: it is the fallthrough plate and is always 0, because it
+ * is the one ink above the sky in value.
+ *
+ * The rule is mechanical, not aesthetic: compare the ink's relative luminance
+ * against the sky's, and if the ink is darker, invert. Change an ink's value
+ * across the sky and this must change with it or that plate's shading runs
+ * backwards.
+ *
+ * CRIMSON IS THE EXCEPTION and it is 0. The rule is about SHADED SURFACES, and
+ * the crimson is not one: it is the V-wedge, painted from the mesh's own
+ * geometry in shaders/rose.ts, and its job is to be a coherent dark mark at the
+ * petal base, not to carry tone. Inverted it prints densest where the wedge is
+ * SHADED, which on the shipped mesh scattered it into loose specks through the
+ * bloom's interior; at 0 it prints densest where the wedge is lit and reads as
+ * the solid stroke it is meant to be. Verified on the plate 2026-09-04.
+ *
+ * Note that on the shipped bake only two plates have any area at all -- bone
+ * ~86% and crimson ~14%. Rose, madder and sage are assigned to no petal yet, so
+ * their 1s are correct-by-the-rule but currently untested on the page.
+ */
+export const INK_POLARITY = [1, 1, 1, 0] as const;
 
 /**
  * Plate separation: a chromolithograph stone, not a tonal separation.
@@ -122,6 +174,39 @@ export const PRECESS = {
   AMPLITUDE: 0.13,
   /** Seconds per full circuit of the cone */
   PERIOD_S: 44,
+} as const;
+
+/**
+ * Pointer tilt: the bloom faces the mouse.
+ *
+ * A rigid whole-body pose offset, added to the precession in ThreeManager.
+ * setPrecession. It does NOT touch the spin, which lives on spinGroup, so the
+ * turn the page has always had is unchanged.
+ *
+ * This is the fifth attempt at a pointer coupling and the first that is the
+ * right SHAPE. Four rounds were built and struck (CLAUDE.md, "What the pointer
+ * does not do"): a per-vertex push, scattered petal fragments, a camera
+ * parallax against a hung cane, a sprung whole-bloom lean, and the dither
+ * threshold bending under the cursor. What they established is the constraint
+ * this obeys -- through a 2px screen only a large RIGID silhouette change
+ * survives, because anything smaller or less coherent quantizes into churn.
+ *
+ * MAX is budgeted INSIDE the fit solve: posedHull() adds it to the pose swing
+ * so applyFit frames the tilted extremes. It costs about 2.3% of the solved
+ * scale at the desktop figure's aspect -- roughly 9px of diameter -- and that
+ * is the right place to pay for it. NEVER move it into HULL_PAD instead: that
+ * is model-space slack for the breeze and it does not scale with the pose.
+ *
+ * Measured at 0.055: the silhouette moves 14px at the rim and 4.6px in the
+ * mean, so 7 and 2.3 dither cells. That is near the floor of what reads, so if
+ * it looks dead, 0.08 is the next value (20px / 6.7px, 3.2% of the fit). There
+ * is budget to about 0.16 before the figure starts looking under-filled.
+ */
+export const TILT = {
+  /** Peak pose offset per axis, radians. */
+  MAX: 0.055,
+  /** Exponential ease toward the pointer's target, seconds. */
+  TAU_S: 0.18,
 } as const;
 
 /**

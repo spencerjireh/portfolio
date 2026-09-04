@@ -9,7 +9,7 @@
  * the rest of the page is unaffected.
  */
 
-import { type RoseSpec, SCROLL } from './rose-params';
+import { type RoseSpec, SCROLL, TILT } from './rose-params';
 import type { ThreeManager } from './three-manager';
 
 interface SceneControllerOptions {
@@ -29,7 +29,11 @@ export type RoseChangeSource = 'init';
 export interface RoseChangeDetail {
   spec: RoseSpec;
   source: RoseChangeSource;
-  /** True while the bloom is still opening; the caption stays dimmed until it isn't. */
+  /**
+   * True while the bloom is still opening. Nothing consumes it since the
+   * diagram callouts were struck (2026-09-04) -- it was what held the letters
+   * back while the bud was closed. Kept on the event as public state.
+   */
   isRevealing: boolean;
 }
 
@@ -73,6 +77,13 @@ export class SceneController {
   private density: number = 1;
   private densityTarget: number = 1;
 
+  // Pointer tilt: target from the pointer, current eased toward it in update()
+  private tiltX = 0;
+  private tiltY = 0;
+  private tiltTargetX = 0;
+  private tiltTargetY = 0;
+  private tiltAbort: AbortController | null = null;
+
   // Scroll -> rotation boost (decays back to 1). On mobile, where the base
   // rotation is 0, scroll is the only thing that turns the rose.
   private rotationBoost: number = 1;
@@ -99,6 +110,7 @@ export class SceneController {
 
     this.setupScrollTracking();
     this.setupVisibilityHandling();
+    this.setupPointerTilt();
 
     // Armed once, here rather than in start(), because start() is also the
     // mobile wake path and must stay idempotent.
@@ -135,6 +147,62 @@ export class SceneController {
     this.dispatchRoseChange(this.threeManager.getRoseSpec(), 'init', true);
     // On mobile the loop may already have gone to sleep waiting for this.
     this.wake();
+  }
+
+  /**
+   * The pointer tilts the bloom toward it. A rigid whole-body pose offset --
+   * the one pointer coupling the 2px screen lets through; see TILT in
+   * rose-params.ts for the four rounds that established that.
+   *
+   * Desktop mouse only. Under reduced motion and on mobile no listener binds,
+   * and setPrecession -- the only writer of the pose -- never runs there
+   * either, so the tilt cannot be left stranded at a non-zero value.
+   *
+   * Normalized against the VIEWPORT, not the plate figure: "toward the mouse"
+   * means toward where the reader actually is, and at >=1024px the reader is
+   * working the register on the left leaf while the plate stands on the right.
+   * Note the consequence -- a reader who stays on the leaf holds the bloom
+   * yawed left for most of a session, and only crossing to the recto swings it
+   * back. That is the intended reading (the bloom attends to the reader), but
+   * it means the visible range is the near half, not the full sweep.
+   *
+   * ny is measured DOWNWARD, matching clientY, not NDC. With Euler order 'ZYX'
+   * and the base pose, a positive rotation.y turns the face toward screen right
+   * and a positive rotation.x tips it toward screen bottom, so both terms are
+   * added with a plus sign. Flip one and the bloom will shy away from the
+   * pointer instead of facing it.
+   */
+  setupPointerTilt(): void {
+    if (this.staticMode || this.threeManager.isMobile) return;
+
+    this.tiltAbort = new AbortController();
+    const { signal } = this.tiltAbort;
+
+    window.addEventListener(
+      'pointermove',
+      (e: PointerEvent): void => {
+        if (e.pointerType !== 'mouse') return;
+        const halfW = window.innerWidth / 2;
+        const halfH = window.innerHeight / 2;
+        const nx = Math.max(-1, Math.min(1, (e.clientX - halfW) / halfW));
+        const ny = Math.max(-1, Math.min(1, (e.clientY - halfH) / halfH));
+        const max = this.threeManager.tiltMax;
+        this.tiltTargetX = max * ny;
+        this.tiltTargetY = max * nx;
+      },
+      { passive: true, signal },
+    );
+
+    // The pointer leaving the window and the window losing focus both send the
+    // bloom home. Only the TARGET is set: the ease carries the current value,
+    // so a tab hidden mid-swing resumes from where it froze rather than jumping.
+    // pointerleave does not fire on window, hence documentElement.
+    const home = (): void => {
+      this.tiltTargetX = 0;
+      this.tiltTargetY = 0;
+    };
+    document.documentElement.addEventListener('pointerleave', home, { signal });
+    window.addEventListener('blur', home, { signal });
   }
 
   /**
@@ -281,6 +349,13 @@ export class SceneController {
     // Desktop only: the mobile loop sleeps when the scene is at rest, and a
     // pose that never stops moving would keep it awake forever
     if (!this.threeManager.isMobile) {
+      // The pointer tilt rides the same clock as the plate density above, and
+      // must be handed over BEFORE setPrecession, which is what applies it.
+      const k = 1 - Math.exp(-dt / TILT.TAU_S);
+      this.tiltX += (this.tiltTargetX - this.tiltX) * k;
+      this.tiltY += (this.tiltTargetY - this.tiltY) * k;
+      this.threeManager.setTilt(this.tiltX, this.tiltY);
+
       this.threeManager.setPrecession((now - this.startTime) / 1000);
     }
 
@@ -352,5 +427,6 @@ export class SceneController {
     if (this.visibilityHandler) {
       document.removeEventListener('visibilitychange', this.visibilityHandler);
     }
+    this.tiltAbort?.abort();
   }
 }

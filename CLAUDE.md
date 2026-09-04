@@ -51,8 +51,8 @@ a runtime without removing any work. Do not propose migrating to one.
 
 The whole site is one spread of a 1930s cloud atlas, drawn from the *International Atlas of
 Clouds and of States of the Sky* (Paris, 1930): cream paper, a bordered sky plate with the
-specimen on it, a line diagram of the same specimen beneath it with lettered callouts, and a
-caption keyed to the letters. The leaf is the verso (the text column, plain page, no border);
+specimen on it, a line diagram of the same specimen beneath it, and a caption naming the
+specimen and its plate. The leaf is the verso (the text column, plain page, no border);
 the plate page is the recto. There are no page sections and no navigation: a register runs down
 the left of the leaf (start years for the chronology, `Fig. NN` for the work), and every row
 opens a record.
@@ -149,7 +149,7 @@ js/
 ├── ui/
 │   ├── detail-panel.ts        # The record: legend on the recto, second sheet below 1024px
 │   ├── copy-email.ts          # Delegated; confirms in place
-│   ├── plate-page.ts          # Running head, caption and callout letters on the recto
+│   ├── plate-page.ts          # Running head and caption on the recto
 │   └── chat-widget.ts         # Correspondence panel
 └── webgl/
     ├── boot.ts                # Dynamic-import boundary: everything three.js is behind this
@@ -159,7 +159,6 @@ js/
     ├── rose-mesh.ts           # Baked-asset loader for the bloom (the branch is struck; see below)
     ├── rose-params.ts         # Dials: inks, paper, sky, diagram, fit, wind, precession, scroll
     ├── sky-texture.ts         # Baked tileable noise the sky is drawn from
-    ├── diagram-callouts.ts    # Petal centroids -> lettered callouts on the diagram
     ├── rose-probe.ts          # window.__rose, the in-tree print probe
     └── shaders/               # rose (G-buffer), diagram (edge G-buffer), dither (the composite)
 
@@ -229,9 +228,11 @@ fallback. The chat slip (≥640px) opens and closes through the legend's own
 guilloche SVG in `index.html` — hairline `currentColor` rings. Few strands at low frequency on
 purpose: dense lacework collapses into gray tone at 56px.
 
-**The caption.** Species and plate code as a head, prose, then the credit line, the way the
-atlas keys each plate; the letters A, B, C in the key are the diagram's callouts. `plate-page.ts`
-sets the species and plate from the bake's extras; the prose is static markup.
+**The caption.** The species and the plate code, and nothing else. `plate-page.ts` sets both
+from the bake's extras. The prose, the A/B/C key and the `S. J. Cebrian, MMXXVI` credit were
+struck 2026-09-04 — the credit duplicates the edition line, and the key's letters were the
+diagram's callouts, so those went with it (`diagram-callouts.ts` is deleted, along with
+`RoseAsset.plates`/`.heart`, which existed only to feed it).
 
 ## Shader Conventions
 
@@ -258,28 +259,56 @@ diagram box. `FIT.FILL` is the only size dial.
 paper colour, so the rose is the paper showing through the blue. The sky is the one continuous
 term: a top-to-bottom gradient with cloud tone from a baked noise texture, aspect-corrected and
 stretched horizontally, drifting on desktop only. It is never screened for tone, but it *leaves*
-through the screen: `u_printDensity` multiplies luma before the threshold (the print thins into
-sparser grain) and gates the sky and the diagram on the same lattice, so the whole figure erodes
-to paper when a record lifts the plate. Eased in `SceneController.update`; the mobile
+through the screen: `u_printDensity` multiplies coverage before the threshold (the print thins
+into sparser grain) and gates the sky and the diagram on the same lattice, so the whole figure
+erodes to paper when a record lifts the plate. Eased in `SceneController.update`; the mobile
 demand-render sleep waits on it.
+
+**Luma is COVERAGE, not brightness, and an ink's VALUE decides its polarity.** A cell prints one
+flat ink or shows sky, so a run of cells reads as shading only if the ink sits on one side of
+the sky in value. Bone (Y 0.838) is above the sky (0.360 at the head, 0.608 at the foot): more
+coverage means lighter, and the bloom is a light form on blue. The four accent inks are below it
+(0.146–0.233): for them the relation inverts, so `u_inkPolarity` flips their coverage and they
+print as engravings, where the sky is the highlight and the ink is the shadow.
+
+Until 2026-09-04 there was no flip and three of the accents sat *inside* the sky's own range, so
+on four of five plates a lit area printed darker than a shaded one — the shading ran backwards
+and the print read as mud. Two rules follow. **Move an ink's value across the sky and you must
+move its polarity with it.** And in the plate branch of `shaders/dither.ts`, the coverage line
+does three things whose order is load-bearing: `scene.a` gates on coverage (off the bloom the
+index decodes to plate 0, and an inverted plate 0 would flood the plate with solid ink), the
+flip comes next, and `u_printDensity` multiplies **last**, so both polarities erode toward zero
+together instead of one of them eroding backwards.
+
+The tone window's ends were opened at the same time (`u_shadowFloor` 0.2 → 0.13,
+`u_highlightDensity` 0.88 → 0.97). The old pair kept the whole bloom inside the one coverage
+band where a screen makes mid-grain and nothing else, which was the other half of the mud — and
+a cell that is never solid is also free to blink as the bloom turns. Flat ink in the lit petals
+is what a plate looks like; the halftone belongs in the transition band. 0.97 rather than 1.0
+because bone *is* the paper colour, and a fully solid bone petal touching the figure border
+reads as a bite out of the plate.
 
 **The diagram is detected, not drawn.** A pixel is inked where the petal id changes and this
 side is nearer (one line per boundary, on the occluding petal), where the second difference of
 depth exceeds `u_foldThreshold` inside one petal, or where the midrib hairline runs. First
-differences fire on every grazing surface; both sides of a boundary give 2px lines. Callouts are
-per-petal centroids (`diagram-callouts.ts`) projected through the diagram camera after each
-frame and pushed outward by a standoff so the letter sits beside the feature.
+differences fire on every grazing surface; both sides of a boundary give 2px lines.
 
 **The screen.** The plate is printed through a 64x64 blue-noise stipple (`noise64`), chosen in
 the 2026-09-03 screen study over the original Bayer 8x8, clustered-dot halftones and line
-screens. `scripts/make-screen.mjs` is the single source of truth: it writes
+screens. That study was STATIC, and blue noise's failure mode is a moving one: its dots are
+aperiodic by design, so as the bloom turns they pop on and off individually rather than growing
+and shrinking the way a halftone dot does. `cluster4` and `cluster8` are shipped alongside it
+since 2026-09-04 so the comparison can be made in motion (`__rose.screen('cluster4')`); at
+`DOT_SCALE` 2 they give an 8px and a 16px dot pitch, so `cluster4` is the realistic candidate.
+`DEFAULT_SCREEN` is still `noise64`. Regenerating the registry needs a `biome check --write` on
+the output afterwards; the committed file is formatted. `scripts/make-screen.mjs` is the single source of truth: it writes
 `js/webgl/shaders/screens.generated.ts` and the CSS tile (`node scripts/make-screen.mjs css
 noise64`) that `components.css` carries as `--dither-screen`/`--dither-tile`, so the legend's
 type, the plate chrome and the plate dissolve through the same bytes. The dev probe swaps
 screens at runtime (`__rose.screen('bayer8')`); the sky and diagram dials are plain uniforms for
 `__rose.set`.
 
-### What the pointer does not do (struck 2026-08-25 and 2026-09-03)
+### What the pointer does (one thing) and does not do (struck 2026-08-25 and 2026-09-03)
 
 Four rounds of pointer-driven and ambient treatment were built and removed. Round one (ae79454):
 a per-vertex push under the cursor, and fallen-petal fragments scattered at depth. Round two
@@ -292,16 +321,29 @@ displacement ripple. The branch bake tooling (`npm run bake:branch`, `branch.ble
 `scripts/scaffold/make_branch_blend.py`) is kept so the asset can be regrown if a future
 approach wants it.
 
-The pointer now does exactly one thing to the table: hovering a register row lifts the plate
-for the legend (`plate-restrike.ts`). Nothing tracks it continuously. What the rounds
-established, and what any next attempt must respect:
+The pointer does two things and no more. Hovering a register row lifts the plate for the legend
+(`plate-restrike.ts`). And since 2026-09-04 the bloom TILTS toward it: `TILT` in
+`rose-params.ts`, the listener in `SceneController.setupPointerTilt`, applied inside
+`ThreeManager.setPrecession`, which is the sole writer of the pose. It is the fifth attempt and
+the first of the right shape — a rigid whole-body pose offset, which is precisely the class the
+four struck rounds established as the only one that survives the screen. It does not touch the
+spin (that is `spinGroup`), it is desktop-mouse only, and `TILT.MAX` is budgeted inside
+`posedHull` at a cost of about 2.3% of the solved scale. Tune it live with `__rose.tilt(max)`,
+which refits.
+
+Note what the viewport-relative normalization means in practice: a reader working the register
+holds the bloom yawed left for most of a session, and only crossing to the recto swings it back.
+That is the intended reading — the bloom attends to the reader — but the visible range is the
+near half, not the full sweep.
+
+What the rounds established, and what any next attempt must respect:
 
 - The dither quantizes small or incoherent motion into churning dots. Only a large, rigid
   silhouette change reads through a 2px screen.
 - A secondary element that floats reads as debris; one that is frame-anchored and exits the
   frame reads as scenery. Even so, a second object under the bloom competed with it.
-- Every pointer-coupled motion has to be budgeted inside the fit solve (`LEAN.MAX` was), never
-  leaked into `HULL_PAD`.
+- Every pointer-coupled motion has to be budgeted inside the fit solve (`LEAN.MAX` was, and
+  `TILT.MAX` is), never leaked into `HULL_PAD`.
 - A continuous field on a dark ground, whether it follows the pointer or rests in a corner,
   reads as texture rather than as light when it is put through the screen. Nothing dithered
   goes on the page but the print.

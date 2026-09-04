@@ -27,11 +27,18 @@ out-of-range plate degrades to.
 
 | # | Plate | Hex | Role |
 |---|---|---|---|
-| 0 | rose | `#CE9384` | warm accent |
-| 1 | madder | `#C06B5B` | deep warm accent, rarest |
-| 2 | sage | `#A3AE95` | the calyx |
+| 0 | rose | `#A17267` | warm accent |
+| 1 | madder | `#AD6052` | deep warm accent, rarest |
+| 2 | sage | `#7F8874` | the calyx |
 | 3 | crimson | `#AF4B46` | the wedge — not assigned per petal, see below |
 | 4 | bone | `#F3F0E8` | the majority plate, ~70% of printed area |
+
+All four accent inks sit BELOW the plate's sky in relative luminance (0.146–0.233 against
+0.360 at the head of the sky) and bone sits above it (0.838 against 0.608 at the foot). That
+is a constraint, not a palette: tone in the composite is coverage, so an ink's side of the sky
+decides whether it prints where a surface is lit or where it is shaded. See `INK_POLARITY` in
+`js/webgl/rose-params.ts`. Darkened 2026-09-04; crimson was already dark enough and is left
+alone because it is byte-identical to the page's rubric.
 
 **Each petal prints in one flat ink, edge to edge, plus the wedge.** Shading within a petal
 comes entirely from dot density — how many screen cells pass the threshold. This is how a
@@ -342,7 +349,7 @@ Images are not packed into `reference.blend`, so appending REF into `rose.blend`
   conservative; the real ceiling is likely 45–55k. The vertex ceiling is the one to watch.
 - **The `Base` vertex group** may become mandatory if the inferred attachment turns out to be
   unreliable on reflexed outer petals.
-- **Sage** (`#A3AE95`) is deliberately low-chroma. If the calyx reads washed out against the
+- **Sage** (`#7F8874`) is deliberately low-chroma. If the calyx reads washed out against the
   bloom, it may move to a more saturated `#8AA363`. Doesn't affect modeling.
 - **Whether the receptacle needs to be a closed solid.** Currently it may be open; if the
   boundary-distance field looks wrong there, it may need to be closed.

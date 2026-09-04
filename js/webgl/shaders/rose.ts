@@ -78,17 +78,33 @@ export const roseShader = {
     u_creaseWidth: { value: 0.4 },
     u_creaseDepth: { value: 0.78 },
 
-    // Darkest printable band: bone-on-void has no gray, so a zero band is a
-    // hole in the silhouette rather than a shadow.
+    // Sparsest printable band. Luma is COVERAGE in the composite, so a zero
+    // band is not a shadow, it is a hole where the sky shows through -- which
+    // cuts the silhouette into islands rather than shading it. (The comment
+    // here used to say "bone-on-void"; the ground inside the plate has been sky
+    // since 2026-09-03, but the conclusion is unchanged.)
+    //
     // 0.30 kept every shaded surface at mid stipple and the print read flat;
-    // 0.20 lets recesses drop to a sparse dark field without cutting the
-    // silhouette into islands (verified across three poses 2026-08-04). Zero
-    // is still forbidden -- a true hole reads as void, not shadow.
-    u_shadowFloor: { value: 0.2 },
-    // Densest printable band, deliberately under 1.0. At exactly 1.0 every
-    // screen cell passes and the majority plate prints as flat unbroken ink --
-    // the largest region of the bloom loses its halftone.
-    u_highlightDensity: { value: 0.88 },
+    // 0.20 let recesses drop to a sparse field (verified across three poses
+    // 2026-08-04); 0.13 opens the bottom of the range further so the shadows
+    // are genuinely sparse rather than mid-grain. Do not go much below this:
+    // the outline and rim terms multiply luma AFTER the floor, so a shadowed
+    // silhouette edge already lands near zero, and thinning the field beside it
+    // is what brings the islands back.
+    u_shadowFloor: { value: 0.13 },
+    // Densest printable band. This was 0.88 on the argument that 1.0 would make
+    // the majority plate "print as flat unbroken ink and lose its halftone".
+    // That argument is struck (2026-09-04): with both ends closed the whole
+    // bloom lived in the one coverage band where a screen makes mid-grain and
+    // nothing else, which is exactly the mud, and a cell that is never solid is
+    // also free to blink as the bloom turns. Flat ink in the lit petals is what
+    // a plate looks like; the halftone belongs in the transition band.
+    //
+    // Held just under 1.0 rather than at it, and for a different reason than
+    // before: bone IS u_paperColor, so a fully solid bone petal touching the
+    // figure border reads as a bite out of the plate rather than as a lit
+    // surface. 0.97 keeps a thread of sky in the brightest cells.
+    u_highlightDensity: { value: 0.97 },
 
     // Tone window: normalize luma into [black, white], then gamma. Its only job
     // is shaping the dot-density curve within a petal, so it is wide and
@@ -115,7 +131,14 @@ export const roseShader = {
     // occlusion, base shade): clip fractions balanced with a bias toward
     // keeping form in the lit petals.
     u_toneBlack: { value: 0.02 },
-    u_toneWhite: { value: 0.64 },
+    // Re-solved 2026-09-04 against the shipped mesh, 0.64 -> 0.40. Measured on
+    // the plate at the old value: 1.5% of the bloom printed solid and the bone
+    // plate's median cell sat at 0.48 coverage -- a 50% stipple over the whole
+    // flower, which is what the print read as. At 0.40 that is 20% solid and a
+    // 0.67 median: the body of the petals goes flat and the halftone falls back
+    // to the transition band where it belongs. Below about 0.34 the gain stops
+    // and the gradation starts going with it.
+    u_toneWhite: { value: 0.4 },
     u_toneGamma: { value: 0.9 },
 
     // Engraved outline: near-silhouette darkening, applied last so it draws thin
@@ -447,9 +470,9 @@ export const roseShader = {
       float t = clamp((luma - u_toneBlack) / max(u_toneWhite - u_toneBlack, 1e-4), 0.0, 1.0);
       float windowed = pow(t, u_toneGamma);
 
-      // Lift the shadows off the void. Bone-on-black means a zero is a HOLE --
-      // shaded petals would cut the silhouette to pieces. Only the contour below
-      // is allowed to reach true void.
+      // Lift the shadows off zero. Luma is coverage, so a zero is a HOLE where
+      // the sky shows through -- shaded petals would cut the silhouette to
+      // pieces. Only the contour below is allowed to reach bare sky.
       luma = mix(u_shadowFloor, u_highlightDensity, windowed);
 
       float edge = 1.0 - abs(dot(normal, viewDir));

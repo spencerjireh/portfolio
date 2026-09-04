@@ -102,7 +102,11 @@ export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
 
     const u = tm.roseMaterial.uniforms;
     // The shader's last step maps tone into [shadowFloor, highlightDensity].
-    // Pinned at the top means flat unbroken ink -- the halftone is gone there.
+    // Pinned at the top means flat unbroken ink. Since 2026-09-04 that is the
+    // GOAL in the lit petals, not a defect -- read clippedHigh as a coverage
+    // statistic (how much of the bloom prints solid) rather than as a warning.
+    // clippedLow is still the one to watch: it is where the silhouette starts
+    // breaking into islands.
     const hi = Math.round((u.u_highlightDensity.value as number) * 255) - 1;
     const lo = Math.round((u.u_shadowFloor.value as number) * 255) + 1;
 
@@ -167,7 +171,7 @@ export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
           p95: p.p95.toFixed(3),
         })),
       );
-      console.log(`  clipped   ${pct(result.clippedHigh)} at full ink, ${pct(result.clippedLow)} at the shadow floor`);
+      console.log(`  solid     ${pct(result.clippedHigh)} at full ink, ${pct(result.clippedLow)} at the shadow floor`);
       if (result.debugChannel > 0) {
         console.log(
           `  channel ${result.debugChannel}  P2 ${result.debugP2.toFixed(3)}  P98 ${result.debugP98.toFixed(3)}` +
@@ -206,7 +210,7 @@ export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
       tm.render();
     },
 
-    /** Reassign one petal's ink. 0 rose, 1 madder, 2 sage, 3 bone. */
+    /** Reassign one petal's ink. 0 rose, 1 madder, 2 sage, 3 crimson, 4 bone. */
     plate(petal: number, plate: number): void {
       tm.setPetalPlate(petal, plate);
       tm.render();
@@ -242,6 +246,17 @@ export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
     /** Let the loop run again after freeze(). */
     resume(): void {
       sc.start();
+    },
+
+    /**
+     * Retune the pointer tilt's peak, radians. Re-solves the fit, because the
+     * swing is budgeted inside posedHull -- a wider tilt is paid for out of the
+     * bloom's size, and the DEV line applyFit logs is where to read the cost.
+     * 0.055 ships; 0.08 is the next step up if it reads as dead.
+     */
+    tilt(max: number): void {
+      tm.setTiltMax(max);
+      tm.render();
     },
 
     /**
@@ -285,9 +300,10 @@ export function installRoseProbe(tm: ThreeManager, sc: SceneController): void {
           '  __rose.set(name, value)              write any rose/dither uniform',
           '  __rose.get(name)',
           '  __rose.sweep(name, from, to, steps)  step a uniform, measure each stop',
-          '  __rose.plate(petal, plate)           0 rose, 1 madder, 2 sage, 3 bone',
+          '  __rose.plate(petal, plate)           0 rose, 1 madder, 2 sage, 3 crimson, 4 bone',
           '  __rose.screen(name?)                 print through another screen; no arg lists them',
           '  __rose.freeze(rad?) / __rose.resume() hold one pose for a capture',
+          '  __rose.tilt(max)                     pointer tilt peak in radians; refits',
           '  the sky: set u_sky / u_skyDeep [r,g,b], u_skyCloud, u_skyStretch, u_skyDrift [x,y]',
           '  the diagram: set u_foldThreshold, u_midribWidthPx, u_midribRimMax',
           '',

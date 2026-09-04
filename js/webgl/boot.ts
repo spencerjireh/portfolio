@@ -32,7 +32,6 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
     sceneController.start();
 
     const platePage = initPlatePage({ sceneController });
-    threeManager.onCallouts = platePage.setCallouts;
     // The plate figure carries a flat sky in CSS until the first frame is
     // composited, so the box is never bare while three.js is still loading.
     threeManager.firstFrameRendered.then(() => {
@@ -52,7 +51,6 @@ export function bootRose(isMobile: boolean, staticMode: boolean): RoseHandle | n
     return {
       dispose() {
         restrikeDispose();
-        threeManager.onCallouts = null;
         platePage.dispose();
         sceneController.dispose();
         threeManager.dispose();

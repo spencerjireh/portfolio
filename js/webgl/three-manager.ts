@@ -23,9 +23,8 @@
  */
 
 import * as THREE from 'three';
-import { type CalloutModel, type CalloutPoint, computeCalloutModel, projectCallouts } from './diagram-callouts';
 import { loadRoseAsset, type RoseAsset } from './rose-mesh';
-import { FALLBACK_SPEC, FIT, gustEnvelope, PAPER, POSE, PRECESS, type RoseSpec, WIND } from './rose-params';
+import { FALLBACK_SPEC, FIT, gustEnvelope, PAPER, POSE, PRECESS, type RoseSpec, TILT, WIND } from './rose-params';
 import { diagramShader } from './shaders/diagram';
 import { createScreenTexture, ditherShader } from './shaders/dither';
 import { roseShader } from './shaders/rose';
@@ -132,10 +131,13 @@ export class ThreeManager {
   private plateRect: FigureRect = NO_RECT;
   private diagramRect: FigureRect = NO_RECT;
 
-  // Callouts: three petals, projected after every frame for the page to letter
-  private calloutModel: CalloutModel[] = [];
-  private calloutPoints: CalloutPoint[] = [];
-  onCallouts: ((points: CalloutPoint[]) => void) | null = null;
+  // Pointer tilt, eased by the SceneController and folded into setPrecession.
+  // tiltMax is live rather than read straight off TILT so the probe can retune
+  // it without a rebuild; it is the value posedHull budgets against, so moving
+  // it means re-solving the fit.
+  private tiltX = 0;
+  private tiltY = 0;
+  tiltMax: number = TILT.MAX;
 
   // Resolves after the first composited frame hits the canvas
   readonly firstFrameRendered: Promise<void>;
@@ -271,7 +273,6 @@ export class ThreeManager {
     this.roseMaterial.uniforms.u_plateLUT.value = asset.plateLUT;
     this.currentSpec = asset.spec;
     this.profile = asset.profile;
-    this.calloutModel = computeCalloutModel(asset.geometry, asset.plates, asset.heart);
 
     const mesh = new THREE.Mesh(asset.geometry, this.roseMaterial);
     // Mesh's constructor calls updateMorphTargets(), which reads
@@ -368,10 +369,34 @@ export class ThreeManager {
   }
 
   /**
+   * Pointer tilt, radians, added to the pose by setPrecession. Eased on the
+   * SceneController's clock; this only stores it. Budgeted in posedHull.
+   */
+  setTilt(x: number, y: number): void {
+    this.tiltX = x;
+    this.tiltY = y;
+  }
+
+  /**
+   * Retune the tilt's peak (dev probe). The fit has to be re-solved: the swing
+   * is budgeted inside posedHull, so a wider tilt buys its room by shrinking
+   * the bloom, and skipping this would let it clip the figure's walls.
+   */
+  setTiltMax(max: number): void {
+    this.tiltMax = Math.max(0, max);
+    this.applyFit();
+  }
+
+  /**
    * Precession: walk the pose around a slow cone about the base tilt, so the
    * silhouette changes over a revolution instead of turning like a record on
    * a turntable. Desktop only -- on mobile the render loop sleeps when the
    * scene is at rest, and a permanently moving pose would never let it.
+   *
+   * This is the SOLE writer of roseGroup.rotation.x/.y, so the pointer tilt is
+   * added here rather than fighting it from a second place. That is also why
+   * the tilt cannot strand: on mobile and under reduced motion this never runs
+   * and the pose stays at POSE.TILT_X / 0.
    */
   setPrecession(elapsedS: number): void {
     const phase = (2 * Math.PI * elapsedS) / PRECESS.PERIOD_S;
@@ -381,8 +406,8 @@ export class ThreeManager {
     // camera shaking rather than the flower being pushed.
     const nod = gustEnvelope(elapsedS - WIND.NOD_LAG_S) * WIND.NOD;
 
-    this.roseGroup.rotation.x = POSE.TILT_X + PRECESS.AMPLITUDE * Math.sin(phase) + nod;
-    this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase) + nod * 0.6;
+    this.roseGroup.rotation.x = POSE.TILT_X + PRECESS.AMPLITUDE * Math.sin(phase) + nod + this.tiltX;
+    this.roseGroup.rotation.y = PRECESS.AMPLITUDE * Math.cos(phase) + nod * 0.6 + this.tiltY;
   }
 
   /**
@@ -526,11 +551,20 @@ export class ThreeManager {
    * Every silhouette point the bloom can reach, in the group's frame, over the
    * worst-case poses. Precession walks rotation.x and .y around a circle of
    * radius AMPLITUDE together, so the four corners of the enclosing square
-   * contain every pose it reaches; the gust nod stacks on top of both.
+   * contain every pose it reaches; the gust nod and the pointer tilt stack on
+   * top of both.
+   *
+   * TILT.MAX belongs HERE and nowhere else. This is where a pose swing is paid
+   * for: widening the swing shrinks the solved scale (~2.3% for 0.055 at the
+   * desktop figure's aspect) and the bloom is framed at its tilted extremes
+   * rather than clipping the figure's walls. Putting it in HULL_PAD instead
+   * would be wrong -- that is model-space slack for the breeze, and it does not
+   * scale with the pose. Verified against a 13x13 dense pose grid: the corners
+   * still bound the widened box exactly, so four poses remain sufficient.
    */
   private posedHull(): THREE.Vector3[] {
-    const swingX = PRECESS.AMPLITUDE + WIND.NOD;
-    const swingY = PRECESS.AMPLITUDE + WIND.NOD * 0.6;
+    const swingX = PRECESS.AMPLITUDE + WIND.NOD + this.tiltMax;
+    const swingY = PRECESS.AMPLITUDE + WIND.NOD * 0.6 + this.tiltMax;
     const poses: THREE.Matrix4[] = [];
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
@@ -641,7 +675,7 @@ export class ThreeManager {
   }
 
   /**
-   * Render frame: plate pass, diagram pass, composite, callouts.
+   * Render frame: plate pass, diagram pass, composite.
    */
   render(): void {
     if (!this.plateTarget) return;
@@ -659,12 +693,6 @@ export class ThreeManager {
 
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.ditherScene, this.ditherCamera);
-
-    // Matrices are current after the passes, so the letters land where the
-    // petals were drawn this frame.
-    if (this.roseMesh && this.diagramTarget && this.onCallouts && this.calloutModel.length > 0) {
-      this.onCallouts(projectCallouts(this.calloutModel, this.roseMesh, this.diagramCamera, this.calloutPoints));
-    }
 
     if (!this.hasRenderedFirstFrame) {
       this.hasRenderedFirstFrame = true;

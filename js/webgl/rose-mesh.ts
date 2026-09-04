@@ -41,9 +41,6 @@ export interface RoseAsset {
    */
   profile: number[][];
   spec: RoseSpec;
-  /** Per-island plate index and wound-heart flag, for the diagram's callouts. */
-  plates: number[];
-  heart: boolean[];
 }
 
 export class RoseAssetError extends Error {
@@ -225,7 +222,5 @@ export async function loadRoseAsset(): Promise<RoseAsset> {
     axialExtent: extras.axialExtent,
     profile,
     spec: { plate: extras.plate, caption: extras.caption },
-    plates: extras.plates,
-    heart: extras.heart ?? [],
   };
 }

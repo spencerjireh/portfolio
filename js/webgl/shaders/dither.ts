@@ -3,13 +3,22 @@
  *
  * One full-resolution quad paints the whole canvas. Inside the PLATE figure it
  * is the threshold-screen dither it always was: the low-res scene render's
- * luma (.r) thresholds against a tiled screen texture, the plate index (.g,
- * written by the rose shader as plate/15) selects which ink a lit dot prints
- * in, and every cell is sky or exactly ONE flat ink. That invariant only holds
- * while the plate target stays NearestFilter/8-bit with no MSAA, so blended
- * .g values can never reach the decode. Bone ink IS the paper colour: the rose
- * is the paper showing through the blue, as the clouds are in the atlas plates
- * this page is drawn from.
+ * luma (.r) becomes a COVERAGE and thresholds against a tiled screen texture,
+ * the plate index (.g, written by the rose shader as plate/15) selects which
+ * ink that cell prints in, and every cell is sky or exactly ONE flat ink. That
+ * invariant only holds while the plate target stays NearestFilter/8-bit with no
+ * MSAA, so blended .g values can never reach the decode.
+ *
+ * Luma is coverage, NOT brightness, and that is the whole subtlety of this
+ * pass. A cell prints ink or it shows sky, so a run of cells only reads as
+ * SHADING if the ink sits on one side of the sky in value. Bone ink IS the
+ * paper colour and sits above the sky: the rose is the paper showing through
+ * the blue, as the clouds are in the atlas plates this page is drawn from, and
+ * more coverage means lighter. The four accent inks sit BELOW the sky, so for
+ * them the relation inverts and coverage is flipped per plate (u_inkPolarity):
+ * they are engravings, where the sky is the highlight and the ink is the
+ * shadow. Four of the five plates had no such flip until 2026-09-04 and shaded
+ * backwards, which is what made the print read as mud.
  *
  * The sky under the print is the one continuous term: a base gradient with
  * soft cloud tone from a baked noise texture (sky-texture.ts), drifting slowly.
@@ -35,7 +44,17 @@
  */
 
 import * as THREE from 'three';
-import { DIAGRAM, INK_CRIMSON, INK_LINE, INK_MADDER, INK_ROSE, INK_SAGE, PAPER, SKY } from '../rose-params';
+import {
+  DIAGRAM,
+  INK_CRIMSON,
+  INK_LINE,
+  INK_MADDER,
+  INK_POLARITY,
+  INK_ROSE,
+  INK_SAGE,
+  PAPER,
+  SKY,
+} from '../rose-params';
 import { SCREENS, type ScreenName } from './screens.generated';
 
 export const ditherShader = {
@@ -64,6 +83,10 @@ export const ditherShader = {
     u_ink1: { value: new THREE.Vector3(...INK_MADDER) },
     u_ink2: { value: new THREE.Vector3(...INK_SAGE) },
     u_ink3: { value: new THREE.Vector3(...INK_CRIMSON) },
+
+    // Coverage polarity for plates 0..3; bone (plate 4) is always 0. See
+    // INK_POLARITY in rose-params.ts for the rule that sets these.
+    u_inkPolarity: { value: new THREE.Vector4(...INK_POLARITY) },
     // The sky. Deep at the head of the plate, paler toward its foot, with
     // cloud tone lifting toward paper. Dials in SKY (rose-params.ts).
     u_sky: { value: new THREE.Vector3(...SKY.LOWER) },
@@ -73,8 +96,9 @@ export const ditherShader = {
     u_skyStretch: { value: SKY.STRETCH },
     u_skyTime: { value: 0.0 },
     /**
-     * How much ink the plate is carrying, in [0, 1]. Multiplies luma before the
-     * screen threshold, so the print thins out into sparser and sparser dots and
+     * How much ink the plate is carrying, in [0, 1]. Multiplies coverage after
+     * the polarity flip and before the screen threshold -- the order matters,
+     * see the plate branch -- so the print thins into sparser and sparser dots and
      * then stops -- the plate being taken off the page when a record is set in
      * its place (js/webgl/plate-restrike.ts). The sky and the diagram erode
      * through the same screen on the same value, so the figure leaves whole.
@@ -110,6 +134,7 @@ export const ditherShader = {
     uniform vec3 u_ink1;
     uniform vec3 u_ink2;
     uniform vec3 u_ink3;
+    uniform vec4 u_inkPolarity;
     uniform vec3 u_sky;
     uniform vec3 u_skyDeep;
     uniform float u_skyCloud;
@@ -177,9 +202,6 @@ export const ditherShader = {
         vec4 scene = texelFetch(tPlate, t, 0);
         float threshold = screenAt(cell);
 
-        // Ink first, so the print screens against what the plate is carrying.
-        float luma = scene.r * u_printDensity;
-
         // Plate select via a step/mix chain: branchless. Bone is last so any
         // out-of-range index degrades to the majority plate rather than to an
         // accent ink. Order is canonical; see rose-params.ts.
@@ -190,7 +212,32 @@ export const ditherShader = {
         ink = mix(ink, u_ink3, step(2.5, idx));
         ink = mix(ink, u_boneColor, step(3.5, idx));
 
-        float on = step(threshold, luma);
+        // Polarity, decoded off the same chain. A light ink (bone) prints where
+        // the surface is lit; a dark ink prints where it is SHADED, because on
+        // a sky ground a dark ink is the shadow and the sky is the highlight.
+        // Without this the four accent plates shade backwards -- the whole
+        // reason the print read as mud. See INK_POLARITY in rose-params.ts.
+        float pol = u_inkPolarity.x;
+        pol = mix(pol, u_inkPolarity.y, step(0.5, idx));
+        pol = mix(pol, u_inkPolarity.z, step(1.5, idx));
+        pol = mix(pol, u_inkPolarity.w, step(2.5, idx));
+        pol = mix(pol, 0.0, step(3.5, idx));
+
+        // Three things in one line, and the order of all three is load-bearing:
+        //
+        //   scene.a  gates on coverage. Off the bloom both .r and .g are 0, so
+        //            idx decodes to plate 0; an inverted plate 0 would give
+        //            1 - 0 = 1 and flood the whole plate with solid ink.
+        //   1 - .r   is the polarity flip, before the density.
+        //   density  multiplies LAST. Applied to scene.r instead, lowering it
+        //            would give an inverted plate MORE ink and the record-open
+        //            erode would run backwards on half the bloom.
+        //
+        // Both polarities now erode to zero coverage together, which is what
+        // plate-restrike.ts means by taking the plate off.
+        float cov = mix(scene.r, 1.0 - scene.r, pol) * scene.a * u_printDensity;
+
+        float on = step(threshold, cov);
         // The sky itself leaves through the screen with the plate.
         float skyOn = step(threshold, u_printDensity);
 
