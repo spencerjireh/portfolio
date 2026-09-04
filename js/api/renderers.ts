@@ -90,24 +90,25 @@ function renderChronology(items: ContentRow<ExperienceData>[]): void {
   const list = document.querySelector('[data-register="experience"]');
   if (!list) return;
 
-  setExperiences(items.map((i) => i.data));
-  list.replaceChildren(
-    ...items.map(({ data }, i) =>
-      registerRow(chronologyMark(data.year), data.title, data.company, 'data-experience', i),
-    ),
+  // Rows first, store second: a malformed record throws while the rows are
+  // being built, and at that point neither the store nor the register has
+  // moved, so the panel keeps reading the list the rows on the page came from.
+  const rows = items.map(({ data }, i) =>
+    registerRow(chronologyMark(data.year), data.title, data.company, 'data-experience', i),
   );
+  setExperiences(items.map((i) => i.data));
+  list.replaceChildren(...rows);
 }
 
 function renderProjects(items: ContentRow<ProjectData>[]): void {
   const list = document.querySelector('[data-register="project"]');
   if (!list) return;
 
-  setProjects(items.map((i) => i.data));
-  list.replaceChildren(
-    ...items.map(({ data }, i) =>
-      registerRow(`Fig. ${data.num}`, data.title, data.tags.join(' · '), 'data-project', i),
-    ),
+  const rows = items.map(({ data }, i) =>
+    registerRow(`Fig. ${data.num}`, data.title, data.tags.join(' · '), 'data-project', i),
   );
+  setProjects(items.map((i) => i.data));
+  list.replaceChildren(...rows);
 }
 
 // ── Technologies ──

@@ -144,7 +144,9 @@ export class ThreeManager {
 
   private resizeObserver: ResizeObserver;
 
-  // Track canvas size for mobile resize filtering (iOS toolbar animation)
+  // The drawing buffer's current size. resize() skips setSize when the canvas
+  // has not changed, because setting canvas.width to the same value still
+  // clears the buffer -- so a figure-only reflow repaints without a blank.
   private lastCanvasWidth: number = 0;
   private lastCanvasHeight: number = 0;
 
@@ -247,20 +249,15 @@ export class ThreeManager {
     });
 
     // Observe the canvas AND the figures: CMS content and fonts reshape the
-    // figures without touching the canvas. On mobile, skip height-only canvas
-    // changes < 150px (iOS toolbar show/hide during scroll).
-    this.resizeObserver = new ResizeObserver(() => {
-      if (this.isMobile) {
-        const w = this.canvas.clientWidth;
-        const h = this.canvas.clientHeight;
-        if (w === this.lastCanvasWidth && Math.abs(h - this.lastCanvasHeight) < 150) {
-          this.updateFigureRects();
-          if (this.hasRenderedFirstFrame) this.render();
-          return;
-        }
-      }
-      this.resize();
-    });
+    // figures without touching the canvas. Every change goes through resize(),
+    // which resizes the buffer only when the canvas itself moved: the rects are
+    // measured in canvas pixels against gl_FragCoord, so a buffer left at the
+    // old size under new rects would print the sky and the hairlines offset
+    // from the borders. (An earlier mobile filter skipped small height changes
+    // for the iOS toolbar; below 1024px the canvas sits in the in-flow plate
+    // page and never follows the viewport, and above it the figures share the
+    // page's height, so a changed canvas always means changed figures.)
+    this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.canvas);
     if (this.plateEl) this.resizeObserver.observe(this.plateEl);
     if (this.diagramEl) this.resizeObserver.observe(this.diagramEl);
@@ -401,27 +398,30 @@ export class ThreeManager {
   }
 
   /**
-   * Resize the renderer to the canvas, then re-measure the figures.
+   * Resize the renderer to the canvas if the canvas changed, then re-measure
+   * the figures either way.
    */
   resize(): void {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (width === 0 || height === 0) return;
 
-    this.lastCanvasWidth = width;
-    this.lastCanvasHeight = height;
+    if (width !== this.lastCanvasWidth || height !== this.lastCanvasHeight) {
+      this.lastCanvasWidth = width;
+      this.lastCanvasHeight = height;
 
-    // false = don't set inline styles, CSS handles sizing
-    this.renderer.setSize(width, height, false);
+      // false = don't set inline styles, CSS handles sizing
+      this.renderer.setSize(width, height, false);
 
-    // setSize hands back a black buffer, and on a paper page black shows if
-    // anything presents it before the first frame (a zero-size figure makes
-    // render() return early). Paper it now; the targets must still clear to
-    // transparent black, so the clear colour goes straight back.
-    if (!this.hasRenderedFirstFrame) {
-      this.renderer.setClearColor(new THREE.Color(...PAPER), 1);
-      this.renderer.clear();
-      this.renderer.setClearColor(0x000000, 0);
+      // setSize hands back a black buffer, and on a paper page black shows if
+      // anything presents it before the first frame (a zero-size figure makes
+      // render() return early). Paper it now; the targets must still clear to
+      // transparent black, so the clear colour goes straight back.
+      if (!this.hasRenderedFirstFrame) {
+        this.renderer.setClearColor(new THREE.Color(...PAPER), 1);
+        this.renderer.clear();
+        this.renderer.setClearColor(0x000000, 0);
+      }
     }
 
     this.updateFigureRects();

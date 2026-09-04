@@ -17,7 +17,12 @@ interface SceneControllerOptions {
   staticMode?: boolean;
 }
 
-type RevealState = 'waiting' | 'blooming' | 'settled';
+/**
+ * 'void' is the mesh having failed to arrive: bare sky is the final picture,
+ * nothing is left to animate, and on mobile the loop may sleep on it exactly as
+ * it would on 'settled'.
+ */
+type RevealState = 'waiting' | 'blooming' | 'settled' | 'void';
 
 export type RoseChangeSource = 'init';
 
@@ -102,8 +107,11 @@ export class SceneController {
       (error) => {
         // The hero stays void and the rest of the page is untouched. The
         // caption never reveals, because it only reveals on a rosechange that
-        // will now never fire -- correct by construction.
+        // will now never fire -- correct by construction. The state moves on
+        // from 'waiting' so the mobile demand-render loop can sleep instead of
+        // drawing a static sky at full rate for the life of the tab.
         console.error('[rose] mesh failed to load; hero will stay void', error);
+        this.state = 'void';
       },
     );
   }
@@ -212,7 +220,7 @@ export class SceneController {
 
   /** True once a bloom actually exists on screen. */
   get hasRose(): boolean {
-    return this.state !== 'waiting';
+    return this.state === 'blooming' || this.state === 'settled';
   }
 
   private dispatchRoseChange(spec: RoseSpec, source: RoseChangeSource, isRevealing: boolean): void {
@@ -238,7 +246,8 @@ export class SceneController {
 
     switch (this.state) {
       case 'waiting':
-        // Nothing in the scene yet. The frame below still renders, and prints void.
+      case 'void':
+        // Nothing in the scene. The frame below still renders, and prints sky.
         break;
       case 'blooming': {
         const t = Math.min(elapsed / BLOOM_IN_DURATION, 1);
@@ -282,7 +291,8 @@ export class SceneController {
     // Mobile demand rendering: sleep only after the frame above has landed,
     // and only when the scene is at rest -- which now includes the plate, or
     // the loop would doze off mid-fade and leave the print half-inked.
-    if (this.threeManager.isMobile && this.state === 'settled' && this.rotationBoost - 1 < 0.02 && this.densityAtRest) {
+    const atRest = this.state === 'settled' || this.state === 'void';
+    if (this.threeManager.isMobile && atRest && this.rotationBoost - 1 < 0.02 && this.densityAtRest) {
       this.stop();
     }
   }

@@ -149,6 +149,13 @@ export function initDetailPanel(): () => void {
   let settleTimeout: ReturnType<typeof setTimeout> | null = null;
   let hoverTimeout: ReturnType<typeof setTimeout> | null = null;
   let restoreFocusTo: HTMLElement | null = null;
+  /**
+   * A row clicked before its record had landed. The register is bound against
+   * the static markup before the baked bundle is parsed, so a click in that
+   * window has nothing to fill the sheet with; it is honoured on the
+   * `contentrendered` that brings the record in rather than dropped.
+   */
+  let pendingOpen: Located | null = null;
   /** The record the running dissolve will land on; see dissolveTo. */
   let pendingRecord: Located | null = null;
   /**
@@ -240,8 +247,14 @@ export function initDetailPanel(): () => void {
       }),
     );
 
+    // A link row with a label but no destination (a draft entry) would print as
+    // a live link that opens this page again in a new tab, and take a tab stop
+    // in the focus trap for it. Only set the ones that go somewhere.
+    const links = data.links
+      .map((link) => ({ ...link, url: link.url?.trim() ?? '' }))
+      .filter((link) => link.url && escUrl(link.url) !== '#');
     panelProjectLinks?.replaceChildren(
-      ...data.links.map((link) => {
+      ...links.map((link) => {
         const a = make('a', undefined, 'panel-link');
         a.href = escUrl(link.url);
         a.target = '_blank';
@@ -534,7 +547,15 @@ export function initDetailPanel(): () => void {
    */
   const settle = (): void => {
     if (pinned) {
-      if (show(pinned)) announce(pinned, 'pinned');
+      if (show(pinned)) {
+        announce(pinned, 'pinned');
+      } else {
+        // The pin points at a record that is no longer in the store (the live
+        // CMS shrank the register under it). Returning silently would leave
+        // the previewed record up and the plate lifted with nothing to bring
+        // it back; put the sheet down and let go of the place.
+        closePanel(false);
+      }
     } else {
       dismiss();
     }
@@ -551,7 +572,13 @@ export function initDetailPanel(): () => void {
   const open = (at: Located, moveFocus: boolean): void => {
     cancelSettle();
     cancelHoverOpen();
-    if (!show(at)) return;
+    if (!show(at)) {
+      // Not loaded yet, rather than not there: hold the click until the
+      // bundle lands. A record that never arrives is let go of on close.
+      if (!recordAt(at)) pendingOpen = at;
+      return;
+    }
+    pendingOpen = null;
 
     // A new place opens at its head. Returning to the same place keeps the
     // offset show() just stashed; reading scrollTop here would capture the
@@ -582,12 +609,24 @@ export function initDetailPanel(): () => void {
   const closePanel = (returnFocus = true): void => {
     cancelSettle();
     cancelHoverOpen();
+    pendingOpen = null;
+
+    // The trigger that opened the sheet may have been replaced since: the live
+    // CMS re-sets every register row, and focus() on a detached node is a
+    // silent no-op that drops the keyboard reader onto <body>. Resolve the
+    // pinned row's current trigger before the pin is let go of.
+    const focusTarget = restoreFocusTo?.isConnected
+      ? restoreFocusTo
+      : pinned
+        ? (rowAt(pinned)?.querySelector<HTMLElement>('.register-trigger') ?? null)
+        : null;
+
     markRow(null);
     pinned = null;
     pinnedScrollTop = 0;
     dismiss();
 
-    if (returnFocus) restoreFocusTo?.focus({ preventScroll: true });
+    if (returnFocus) focusTarget?.focus({ preventScroll: true });
     restoreFocusTo = null;
   };
 
@@ -788,13 +827,51 @@ export function initDetailPanel(): () => void {
     { signal: ac.signal },
   );
 
-  // The live CMS re-set the leaf: the register's rows are new elements, so the
-  // manicule is put back on the pinned row and the old hovered row let go.
+  // The store was re-set under the sheet: the register's rows are new elements
+  // and the records behind them may have changed shape or count. The old
+  // hovered row is let go of, a held click is honoured, a pin whose record is
+  // gone is released (plate back, manicule off), and whatever is on the sheet
+  // is re-set from the new store so the body, the arrows and the running head
+  // index the same list.
   window.addEventListener(
     'contentrendered',
     () => {
       hoveredRow = null;
+
+      if (pendingOpen && recordAt(pendingOpen)) {
+        const at = pendingOpen;
+        pendingOpen = null;
+        open(at, true);
+        return;
+      }
+
+      if (pinned && !recordAt(pinned)) {
+        closePanel(false);
+        return;
+      }
+
       markRow(pinned);
+      if (restoreFocusTo && pinned) {
+        restoreFocusTo = rowAt(pinned)?.querySelector<HTMLElement>('.register-trigger') ?? restoreFocusTo;
+      }
+
+      if (!panel.classList.contains('is-visible')) return;
+
+      if (shown && recordAt(shown)) {
+        // Same record, possibly a new body: re-set it in place. Not while a
+        // dissolve is running -- its trough fills from the store anyway.
+        if (!panel.classList.contains('is-dissolving')) {
+          fill(shown);
+          sheetRecord = shown;
+          requestAnimationFrame(() => requestAnimationFrame(updateCatchword));
+        }
+      } else if (pinned) {
+        // The previewed row is gone; fall back to the reader's place.
+        shown = null;
+        if (show(pinned)) announce(pinned, 'pinned');
+      } else {
+        dismiss();
+      }
     },
     { signal: ac.signal },
   );

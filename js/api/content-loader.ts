@@ -65,9 +65,13 @@ export async function loadContent(onRevalidated?: (bundle: PortfolioBundle) => v
 
   if (first) {
     const printed = JSON.stringify(first);
-    revalidate().then((fresh) => {
-      if (fresh && JSON.stringify(fresh) !== printed) onRevalidated?.(fresh);
-    });
+    revalidate()
+      .then((fresh) => {
+        if (fresh && JSON.stringify(fresh) !== printed) onRevalidated?.(fresh);
+      })
+      // A live bundle the renderer cannot set is a warning, not an unhandled
+      // rejection: the baked sheet is already standing.
+      .catch((e) => console.warn('CMS revalidation render failed:', e));
     return first;
   }
 

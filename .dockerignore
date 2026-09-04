@@ -14,3 +14,8 @@ README.md
 *.blend
 *.blend1
 .bake
+
+# The baked CMS bundle. Gitignored, and `npm run build` bakes it inside the
+# image; a copy from the working tree would be kept as authoritative by
+# bake-content.mjs if the fetch failed, shipping stale records.
+public/content.json
